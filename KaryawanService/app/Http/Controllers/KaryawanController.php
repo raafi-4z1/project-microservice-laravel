@@ -53,7 +53,7 @@ class KaryawanController extends Controller
             if ($perPage < 1) { $perPage = 1; }
             if ($perPage > $maksPerPage) {
                 return $this->response(
-                    "per_page maksimum {$maksPerPage}" . ($modeFoto ? ' saat foto=1 (foto berat).' : '.'),
+                    "Jumlah per halaman maksimal {$maksPerPage}" . ($modeFoto ? ' saat memuat foto.' : '.'),
                     Response::HTTP_UNPROCESSABLE_ENTITY
                 );
             }
@@ -125,8 +125,14 @@ class KaryawanController extends Controller
                     ? collect()
                     : \Illuminate\Support\Facades\DB::table('karyawans')->whereIn('id', $ids)->pluck('foto', 'id');
 
-                $pageArr['data'] = array_map(function ($row) use ($punya) {
-                    $row['punyaFoto'] = !empty($punya[$row['idKaryawan'] ?? null] ?? null);
+                // Path saja tidak cukup: berkasnya bisa hilang (storage tidak ikut git,
+                // tertinggal saat proyek disalin ulang) dan URL-nya lalu 404 di setiap
+                // baris. Samakan dengan detail & endpoint foto: tanpa berkas = tanpa foto.
+                // Paling banyak 25 cek `exists` per halaman (batas per_page mode foto).
+                $disk = Storage::disk('private');
+                $pageArr['data'] = array_map(function ($row) use ($punya, $disk) {
+                    $path = $punya[$row['idKaryawan'] ?? null] ?? null;
+                    $row['punyaFoto'] = !empty($path) && $disk->exists($path);
                     return $row;
                 }, $pageArr['data']);
             }

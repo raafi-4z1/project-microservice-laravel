@@ -104,9 +104,9 @@ sendiri. Komponen UI yang dipakai lebih dari satu feature diletakkan di
 ## Backend / API
 
 - Satu base URL Gateway. Untuk deployment ini backend ada di SERVER LAN, bukan PC
-  dev, jadi debug default = `https://192.168.12.173/api` per 2026-10-24 (HP fisik &
+  dev, jadi debug default = `https://192.168.12.179/api` per 2026-10-25 sore (HP fisik &
   emulator sama-sama menjangkaunya di LAN). **IP-nya dari DHCP dan sudah berpindah**
-  (`.185` → `.173` → `.162` → `.179` → `.173`), jadi base URL WAJIB configurable via
+  (`.185` → `.173` → `.162` → `.179` → `.173` → `.179`), jadi base URL WAJIB configurable via
   BuildConfig/setting — jangan dipatok. Sediakan opsi trust-all HANYA untuk build
   debug.
   **DUA masalah TLS terpisah — sering tertukar:**
@@ -132,7 +132,8 @@ sendiri. Komponen UI yang dipakai lebih dari satu feature diletakkan di
   tendang dengan sesi web. Respons sukses: `data.token` (Bearer token),
   `data.user` (nama), `data.email`, `data.role`, `data.mustChangePassword`
   (boolean). Login gagal mengembalikan HTTP **400** dengan
-  `resMsg: "Invalid user credentials."`. Semua request lain memakai header
+  `resMsg: "Email atau kata sandi salah."` (sebelum 2026-10-25: "Invalid user
+  credentials."). Semua request lain memakai header
   `Authorization: Bearer {token}`.
 - **Wajib ganti password saat login pertama**: akun guru/siswa dibuat otomatis
   dengan password default. Jika `data.mustChangePassword == true`, arahkan user
@@ -419,6 +420,9 @@ untuk keluar dari keadaan itu.
 - **Mode foto pada daftar**: `GET siswa|guru|karyawan/all?foto=1` menyertakan `foto`
   berupa **URL** (`/api/siswa/foto/1`), bukan Base64. `per_page` 1–**25** (default 5)
   di mode ini; tanpa `foto=1` batasnya 200 dan field `foto` tidak ada.
+  `foto: null` = tak ada foto **atau berkasnya hilang di server** (2026-10-25) → langsung
+  tampilkan inisial; URL yang dikirim selalu bisa dibuka. Tetap tangani 404 dengan inisial
+  sebagai jaring pengaman (berkas bisa terhapus di antara daftar dimuat dan foto diminta).
   URL-nya endpoint **ber-autentikasi** — kirim header `Authorization` (Coil:
   `httpHeaders`), tanpa itu **401**. Foto ada di disk private, jadi tidak ada URL publik.
 - **Nama relasi sudah disertakan** di `akademik/kelas/{id}/siswa`, `siswa/{id}/kelas`,
@@ -694,13 +698,18 @@ perangkat terminal, di-set sekali saat setup kiosk). Body pakai snake_case.
     "resCode": 200,
     "resPhrase": "Ok",
     "resStatus": "success",   // "success" atau "fail"
-    "resMsg": "Access granted.",
+    "resMsg": "Login berhasil.",
     "data": { ... }           // isi sebenarnya; bisa objek, array, atau []
   }
   ```
 
 - **Error validasi (422)**: `resMsg` selalu berisi pesan error pertama —
-  tampilkan `resMsg` sebagai error utama di form/snackbar. Bentuk `data`-nya
+  tampilkan `resMsg` sebagai error utama di form/snackbar. Sejak 2026-10-25 pesannya
+  **Bahasa Indonesia** dengan nama field manusiawi di ketujuh service, mis. *"NISN sudah
+  dipakai data lain."*, *"Nama lengkap maksimal 75 karakter."*, *"Tanggal lahir harus
+  sesuai format TTTT-BB-HH (mis. 2010-12-31)."*. Pesan 401/404/405 Gateway juga
+  Indonesia. `resPhrase` tetap frasa HTTP teknis berbahasa Inggris — **jangan
+  ditampilkan** ke pengguna. Bentuk `data`-nya
   TIDAK konsisten antar modul (endpoint auth mengirim array string, endpoint
   master/akademik mengirim map field→array pesan) — jangan parsing `data` untuk
   error 422, cukup andalkan `resMsg`; buat field `data` di DTO error bertipe
@@ -750,11 +759,16 @@ perangkat terminal, di-set sekali saat setup kiosk). Body pakai snake_case.
 - Login gagal = HTTP 400 (bukan 401) — jangan menganggap 400 sebagai sesi
   kedaluwarsa; hanya 401 yang memicu auto-logout.
 - Kode status lain yang harus ditangani: **403** = role tidak berhak (tampilkan
-  pesan "tidak berhak", jangan logout — KECUALI jika `data.mustChangePassword ==
+  `resMsg`, jangan logout — KECUALI jika `data.mustChangePassword ==
   true`: arahkan ke layar Ganti Password wajib), **409** = konflik bisnis (jadwal
   bentrok, kelas penuh, siswa sudah terdaftar, slot jam / periode / wali sudah
   ada — tampilkan `resMsg` apa adanya), **422** = error validasi,
-  **429** = rate limit.
+  **429** = rate limit, **503** = server dalam pemeliharaan (bukan sesi habis).
+  - Semua `resMsg` galat berbahasa Indonesia (2026-10-25). 403 role:
+    *"Anda tidak berhak mengakses fitur ini."*; 403 Petugas Acara: *"Akun Petugas
+    Acara hanya dapat mengelola agenda sekolah."*; 503: *"Server sedang dalam
+    pemeliharaan. Coba lagi nanti."*. `resPhrase` tetap frasa HTTP Inggris —
+    jangan ditampilkan.
   - Catatan: duplikat **jam pelajaran** (`periode_id`+`hari`+`ke` sama) menjawab
     **409** (bukan 422) — samakan penanganannya dengan konflik lain.
 - `POST /login`, `POST /refresh`, dan `POST /password` dibatasi 5 percobaan/menit

@@ -139,7 +139,7 @@ class AuthController extends Controller
             return $this->response(
                 $dipulihkan
                     ? "Akun dengan email ini sebelumnya dihapus dan kini dipulihkan."
-                    : "User registered.",
+                    : "Akun berhasil dibuat.",
                 Response::HTTP_CREATED, [
                 'user'           => $user->name,
                 'email'          => $user->email,
@@ -178,7 +178,7 @@ class AuthController extends Controller
                     'payload'     => null,
                 ]);
 
-                return $this->response("Access granted.", Response::HTTP_OK, [
+                return $this->response("Login berhasil.", Response::HTTP_OK, [
                     'token' => $token,
                     'user'  => $user->name,
                     'email' => $user->email,
@@ -197,7 +197,8 @@ class AuthController extends Controller
                 ]);
             }
 
-            return $this->response("Invalid user credentials.", Response::HTTP_BAD_REQUEST);
+            // App menampilkan resMsg apa adanya di layar login — wajib Bahasa Indonesia.
+            return $this->response("Email atau kata sandi salah.", Response::HTTP_BAD_REQUEST);
         } catch (Exception $e) {
             return $this->response($e->getMessage(), Response::HTTP_INTERNAL_SERVER_ERROR);
         }
@@ -256,7 +257,7 @@ class AuthController extends Controller
 
             $this->auditLog('refreshed', 'user', $user->email);
 
-            return $this->response("Token refreshed.", Response::HTTP_OK, [
+            return $this->response("Token berhasil diperbarui.", Response::HTTP_OK, [
                 'token' => $token,
                 'user'  => $user->name,
                 'email' => $user->email,
@@ -270,13 +271,13 @@ class AuthController extends Controller
     public function logout(Request $request)
     {
         $request->user()->token()->revoke();
-        return $this->response("Logged out.", Response::HTTP_OK);
+        return $this->response("Berhasil keluar.", Response::HTTP_OK);
     }
 
     // Cabut SEMUA sesi aktif di semua device — dipakai jika akun dicurigai disalahgunakan
     public function logoutAll(Request $request)
     {
         $request->user()->tokens()->where('revoked', false)->each(fn ($t) => $t->revoke());
-        return $this->response("All sessions logged out.", Response::HTTP_OK);
+        return $this->response("Berhasil keluar dari semua perangkat.", Response::HTTP_OK);
     }
 }

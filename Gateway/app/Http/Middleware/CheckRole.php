@@ -52,8 +52,10 @@ class CheckRole
             }
         }
 
+        // App menampilkan resMsg 403 apa adanya. Hindari frasa "memiliki akses":
+        // security-tests.ps1 memakainya sebagai tanda mendarat di service internal.
         return $this->response(
-            "You do not have permission to access this page.",
+            "Anda tidak berhak mengakses fitur ini.",
             Response::HTTP_FORBIDDEN
         );
     }

@@ -61,7 +61,7 @@ Response (HTTP 200):
   "resCode": 200,
   "resPhrase": "Ok",
   "resStatus": "success",
-  "resMsg": "Access granted.",
+  "resMsg": "Login berhasil.",
   "data": {
     "token": "eyJ0eXAiOiJKV1QiLCJhbGciOiJSUzI1NiJ9.eyJhdWQiOiI...<dipotong>",
     "user": "Super Admin",
@@ -365,7 +365,7 @@ Response (HTTP 201):
   "resCode": 201,
   "resPhrase": "Created",
   "resStatus": "success",
-  "resMsg": "User registered.",
+  "resMsg": "Akun berhasil dibuat.",
   "data": {
     "user": "Sample User",
     "email": "sampleuser_144802@example.com",
@@ -626,7 +626,7 @@ Response (HTTP 200):
   "resCode": 200,
   "resPhrase": "Ok",
   "resStatus": "success",
-  "resMsg": "List Mata Pelajaran.",
+  "resMsg": "Daftar mata pelajaran.",
   "data": {
     "current_page": 1,
     "data": [
@@ -3737,7 +3737,7 @@ Response (HTTP 403):
   "resCode": 403,
   "resPhrase": "Forbidden",
   "resStatus": "fail",
-  "resMsg": "You do not have permission to access this page.",
+  "resMsg": "Anda tidak berhak mengakses fitur ini.",
   "data": []
 }
 ```
@@ -3762,7 +3762,7 @@ Response (HTTP 403):
   "resCode": 403,
   "resPhrase": "Forbidden",
   "resStatus": "fail",
-  "resMsg": "You do not have permission to access this page.",
+  "resMsg": "Anda tidak berhak mengakses fitur ini.",
   "data": []
 }
 ```
@@ -3801,7 +3801,7 @@ Response (HTTP 403):
   "resCode": 403,
   "resPhrase": "Forbidden",
   "resStatus": "fail",
-  "resMsg": "You do not have permission to access this page.",
+  "resMsg": "Anda tidak berhak mengakses fitur ini.",
   "data": []
 }
 ```
@@ -3816,7 +3816,7 @@ Response (HTTP 403):
   "resCode": 403,
   "resPhrase": "Forbidden",
   "resStatus": "fail",
-  "resMsg": "You do not have permission to access this page.",
+  "resMsg": "Anda tidak berhak mengakses fitur ini.",
   "data": []
 }
 ```
@@ -3861,7 +3861,7 @@ Response (HTTP 200):
   "resCode": 200,
   "resPhrase": "Ok",
   "resStatus": "success",
-  "resMsg": "Token refreshed.",
+  "resMsg": "Token berhasil diperbarui.",
   "data": {
     "token": "eyJ0eXAiOiJKV1QiLCJhbGciOiJSUzI1NiJ9.eyJhdWQiOiI...<dipotong>",
     "user": "Akun Test Karyawan Biasa",
@@ -3903,7 +3903,7 @@ Response (HTTP 200):
   "resCode": 200,
   "resPhrase": "Ok",
   "resStatus": "success",
-  "resMsg": "Logged out.",
+  "resMsg": "Berhasil keluar.",
   "data": []
 }
 ```
@@ -3927,7 +3927,7 @@ Response (HTTP 200):
   "resCode": 200,
   "resPhrase": "Ok",
   "resStatus": "success",
-  "resMsg": "Access granted.",
+  "resMsg": "Login berhasil.",
   "data": {
     "token": "eyJ0eXAiOiJKV1QiLCJhbGciOiJSUzI1NiJ9.eyJhdWQiOiI...<dipotong>",
     "user": "Akun Test Administrator Sekolah",
@@ -4042,7 +4042,7 @@ Response (HTTP 403):
   "resCode": 403,
   "resPhrase": "Forbidden",
   "resStatus": "fail",
-  "resMsg": "You do not have permission to access this page.",
+  "resMsg": "Anda tidak berhak mengakses fitur ini.",
   "data": []
 }
 ```
@@ -4402,7 +4402,7 @@ Response (HTTP 401):
   "resCode": 401,
   "resPhrase": "Unauthenticated",
   "resStatus": "fail",
-  "resMsg": "Unauthenticated",
+  "resMsg": "Sesi tidak valid atau sudah berakhir. Silakan masuk lagi.",
   "data": "Unauthenticated."
 }
 ```
@@ -4417,7 +4417,7 @@ Response (HTTP 401):
   "resCode": 401,
   "resPhrase": "Unauthenticated",
   "resStatus": "fail",
-  "resMsg": "Unauthenticated",
+  "resMsg": "Sesi tidak valid atau sudah berakhir. Silakan masuk lagi.",
   "data": "Unauthenticated."
 }
 ```
@@ -4440,7 +4440,7 @@ Response (HTTP 400):
   "resCode": 400,
   "resPhrase": "Bad Request",
   "resStatus": "fail",
-  "resMsg": "Invalid user credentials.",
+  "resMsg": "Email atau kata sandi salah.",
   "data": []
 }
 ```
@@ -4487,13 +4487,13 @@ Response (HTTP 422):
   "resCode": 422,
   "resPhrase": "Unprocessible Entity",
   "resStatus": "fail",
-  "resMsg": "The kode field is required.",
+  "resMsg": "Kode mapel wajib diisi.",
   "data": {
     "kode": [
-      "The kode field is required."
+      "Kode mapel wajib diisi."
     ],
     "namaPelajaran": [
-      "The nama pelajaran field is required."
+      "Nama mata pelajaran wajib diisi."
     ]
   }
 }

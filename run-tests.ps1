@@ -289,6 +289,10 @@ Section "Phase 0: Authentication"
 # 0-A. Login gagal — wrong password
 $r = Api POST "login" @{ email = $CFG.AdminEmail; password = "SalahPassword999" }
 Chk "Login password salah (harus 400)" $r 400
+# App menampilkan resMsg apa adanya di layar login (dulu "Invalid user credentials.")
+if ($script:LAST_CHK -and "$($r.resMsg)" -notmatch 'kata sandi salah') {
+    $script:FAIL++; Write-Host "  [FAIL] pesan login gagal bukan Bahasa Indonesia: $($r.resMsg)" -ForegroundColor Red
+}
 
 # 0-B. Login gagal — email tidak ada
 $r = Api POST "login" @{ email = "tidakada@example.com"; password = "Password123" }
@@ -975,6 +979,13 @@ if ($validKelasId) {
     Chk "POST assign siswa_id=99999 (harus 404)" $r 404
 }
 
+# 8-C2. Tanpa kelas_id → 422 dengan pesan untuk pengguna (dulu "Field kelas_id wajib diisi.")
+$r = Api POST "akademik/kelas/assign" @{ siswa_id = 99999; tahun_ajaran = $tahun; semester = [int]$semester }
+Chk "POST assign tanpa kelas_id (harus 422)" $r 422
+if ($script:LAST_CHK -and "$($r.resMsg)" -notmatch '^Kelas wajib dipilih') {
+    $script:FAIL++; Write-Host "  [FAIL] pesan assign tanpa kelas menyebut nama kolom mentah: $($r.resMsg)" -ForegroundColor Red
+}
+
 # 8-D. POST /akademik/kelas/assign — enroll siswa test
 $testSiswaKelasId    = $null
 $testSiswaKelasKelas = $null
@@ -1565,6 +1576,11 @@ Section "Phase 14: Authorization (Role) Tests"
 # 14-A. Unauthenticated: protected route → 401
 $r = Api GET "akademik/semester/aktif" -Token " "
 Chk "GET /akademik/semester/aktif tanpa token (harus 401)" $r 401
+# resMsg untuk pengguna (Indonesia); resPhrase tetap frasa teknis "Unauthenticated" —
+# security-tests.ps1 memakainya untuk membedakan Gateway dari service internal.
+if ($script:LAST_CHK -and ("$($r.resMsg)" -notmatch 'Sesi' -or "$($r.resPhrase)" -ne 'Unauthenticated')) {
+    $script:FAIL++; Write-Host "  [FAIL] 401: resMsg='$($r.resMsg)' resPhrase='$($r.resPhrase)' (harap pesan Indonesia + phrase Unauthenticated)" -ForegroundColor Red
+}
 
 # 14-B. Register role Siswa test untuk cek pembatasan
 $siswaTestEmail = "testsiswarole_${TS}@example.com"
@@ -2159,6 +2175,14 @@ if ($asTU -and $asBiasa) {
         else { $script:FAIL++; Write-Host "  [FAIL] Adm. Sekolah -> $ep ikut tertutup (403)" -ForegroundColor Red }
     }
 
+    # 403 CheckRole tampil di layar app ("Tidak berhak", snackbar) → Bahasa Indonesia
+    # (temuan uji app P10; dulu "You do not have permission to access this page.")
+    $r = Api GET "siswa/all" -Token $asBiasa.tok
+    Chk "Karyawan biasa -> siswa/all (harus 403)" $r 403
+    if ($script:LAST_CHK -and "$($r.resMsg)" -notmatch '^Anda tidak berhak') {
+        $script:FAIL++; Write-Host "  [FAIL] pesan 403 CheckRole bukan Bahasa Indonesia: $($r.resMsg)" -ForegroundColor Red
+    }
+
     # Yang TETAP boleh karyawan biasa: rekap absensi dirinya sendiri.
     $r = Api GET "akademik/absensi/rekap/pegawai/saya" -Token $asBiasa.tok
     Chk "Karyawan biasa -> rekap/pegawai/saya (tetap 200)" $r 200
@@ -2454,8 +2478,23 @@ foreach ($d in @(
     if ($dua.Count -ge 2 -and $dua[1].($d.nomor)) {
         $r = Api POST "$($d.modul)/update" @{ $d.idKey = $dua[0].($d.idKey); $d.nomor = "$($dua[1].($d.nomor))" }
         Chk "POST /$($d.modul)/update $($d.nomor) milik record lain (harus 422, bukan 500)" $r 422
+        # Pesan validasi Bahasa Indonesia + nama field manusiawi (permintaan app 2026-10-25)
+        if ($script:LAST_CHK -and "$($r.resMsg)" -cnotmatch "^$($d.nomor.ToUpper()) sudah dipakai data lain") {
+            $script:FAIL++; Write-Host "  [FAIL] pesan duplikat '$($r.resMsg)' (harap '$($d.nomor.ToUpper()) sudah dipakai data lain.')" -ForegroundColor Red
+        }
     } else { Skip "POST /$($d.modul)/update $($d.nomor) duplikat" "butuh minimal 2 record" }
 }
+
+# Tanggal bukan TTTT-BB-HH: dulu `date` meloloskan "31-12-2010" lalu MySQL menolaknya
+# -> 500. Kini date_format:Y-m-d -> 422 dengan pola yang bisa dibaca admin.
+$sx = @((Api GET "siswa/all`?per_page=1").data.data)[0]
+if ($sx) {
+    $r = Api POST "siswa/update" @{ idSiswa = $sx.idSiswa; tanggalLahir = '31-12-2010' }
+    Chk "POST /siswa/update tanggalLahir 31-12-2010 (harus 422, bukan 500)" $r 422
+    if ($script:LAST_CHK -and "$($r.resMsg)" -notmatch 'TTTT-BB-HH') {
+        $script:FAIL++; Write-Host "  [FAIL] pesan format tanggal tidak menyebut pola: $($r.resMsg)" -ForegroundColor Red
+    }
+} else { Skip "POST /siswa/update tanggal format salah" "tidak ada siswa" }
 
 # -- Tidak ada respons error yang boleh membocorkan detail internal --
 # Diuji sebagai SIFAT, bukan lewat satu bug tertentu: bug pemicunya sudah
@@ -2627,10 +2666,34 @@ else     { $script:FAIL++; Write-Host "  [FAIL $($r.resCode)] GET /mapel?idPelaj
 Section "Phase 16: Absensi"
 
 # 16-A. Kartu absensi (SuperAdmin/Admin)
+# Pakai guru & siswa buatan suite sendiri, BUKAN record seed: menerbitkan kartu
+# mengganti UID-nya, jadi dulu kartu/QR Guru 1 & Siswa 1 (dipakai uji manual app)
+# mati setiap kali suite jalan. Dihapus lagi di Phase 17.
+$uidKt = Get-Date -Format 'yyMMddHHmmss'
+$imgKt = Join-Path ([System.IO.Path]::GetTempPath()) "uji-kartu-$uidKt.jpg"
+New-JpegExif6 $imgKt 600
+$kartuGuruId = $null; $kartuSiswaId = $null
+$r = Api-Upload "guru" @{
+    email = "kt.$uidKt@example.com"; nik = "37$uidKt"; nip = "197001$uidKt"; namaLengkap = "Uji Kartu $TS"
+    telephone = '081234567890'; jenisKelamin = 'Laki-Laki'; tempatLahir = 'Tanjung'; tanggalLahir = '1990-01-01'
+    alamat = 'Jl. Uji'; statusKepegawaian = 'PNS'; tanggalMasuk = '2020-01-01'; jabatan = 'Guru'
+    pendidikanTerakhir = 'S1'; jurusan = 'Matematika'; universitas = 'Univ Uji'; tahunLulus = '2012'
+} $imgKt -FileMime 'image/jpeg'
+Chk "POST /guru (record uji kartu)" $r 201
+if ($script:LAST_CHK) { $kartuGuruId = $r.data.idGuru; $script:CREATED['guru'] = @($script:CREATED['guru']) + $kartuGuruId }
+$r = Api-Upload "siswa" @{
+    email = "ks.$uidKt@example.com"; nisn = "38$uidKt"; namaLengkap = "Uji Kartu $TS"; telephone = '081234567890'
+    jenisKelamin = 'Laki-Laki'; tempatLahir = 'Tanjung'; tanggalLahir = '2010-01-01'; tanggalMasuk = '2024-07-01'
+    alamat = 'Jl. Uji'; namaIbu = 'Ibu Uji'
+} $imgKt -FileMime 'image/jpeg'
+Chk "POST /siswa (record uji kartu)" $r 201
+if ($script:LAST_CHK) { $kartuSiswaId = $r.data.idSiswa; $script:CREATED['siswa'] = @($script:CREATED['siswa']) + $kartuSiswaId }
+Remove-Item $imgKt -ErrorAction SilentlyContinue
+
 $siswaKartuUid = $null
-if ($siswaId) {
-    $r = Api POST "siswa/kartu/terbitkan" @{ idSiswa = $siswaId }
-    Chk "POST /siswa/kartu/terbitkan (siswa $siswaId)" $r 200; if ($script:LAST_CHK) { $siswaKartuUid = $r.data.kartuUid; Info "kartuUid siswa = $siswaKartuUid" }
+if ($kartuSiswaId) {
+    $r = Api POST "siswa/kartu/terbitkan" @{ idSiswa = $kartuSiswaId }
+    Chk "POST /siswa/kartu/terbitkan (siswa uji $kartuSiswaId)" $r 200; if ($script:LAST_CHK) { $siswaKartuUid = $r.data.kartuUid; Info "kartuUid siswa = $siswaKartuUid" }
 
     # QR: respon SVG (bukan JSON envelope) — cek langsung via Invoke-WebRequest
     if ($siswaKartuUid) {
@@ -2644,17 +2707,17 @@ if ($siswaId) {
         } catch { $script:FAIL++; Write-Host "  [FAIL] GET /kartu/qr -- $($_.Exception.Message)" -ForegroundColor Red }
     }
 
-    $r = Api POST "siswa/kartu/blokir" @{ idSiswa = $siswaId; status = "hilang" }
-    Chk "POST /siswa/kartu/blokir (siswa $siswaId)" $r 200
+    $r = Api POST "siswa/kartu/blokir" @{ idSiswa = $kartuSiswaId; status = "hilang" }
+    Chk "POST /siswa/kartu/blokir (siswa uji $kartuSiswaId)" $r 200
     # Terbitkan ulang -> UID baru & aktif kembali (agar bisa dipakai uji scan)
-    $r = Api POST "siswa/kartu/terbitkan" @{ idSiswa = $siswaId }
+    $r = Api POST "siswa/kartu/terbitkan" @{ idSiswa = $kartuSiswaId }
     Chk "POST /siswa/kartu/terbitkan ulang (aktif kembali)" $r 200; if ($script:LAST_CHK) { $siswaKartuUid = $r.data.kartuUid }
-} else { Skip "Kartu siswa" "siswaId tidak tersedia" }
+} else { Skip "Kartu siswa" "siswa uji kartu gagal dibuat" }
 
-if ($guruId) {
-    $r = Api POST "guru/kartu/terbitkan" @{ idGuru = $guruId }
-    Chk "POST /guru/kartu/terbitkan (guru $guruId)" $r 200
-} else { Skip "Kartu guru" "guruId tidak tersedia" }
+if ($kartuGuruId) {
+    $r = Api POST "guru/kartu/terbitkan" @{ idGuru = $kartuGuruId }
+    Chk "POST /guru/kartu/terbitkan (guru uji $kartuGuruId)" $r 200
+} else { Skip "Kartu guru" "guru uji kartu gagal dibuat" }
 
 # 16-B. Absensi keluar (pulang awal) — disetujui Admin/Guru (wali)
 if ($siswaId) {
@@ -2983,7 +3046,12 @@ if ($script:LAST_CHK) {
         if ($bocor.Count -eq 0) { $script:PASS++; Write-Host "  [PASS] Petugas Acara 403 di 9 endpoint di luar acara" -ForegroundColor Green }
         else { $script:FAIL++; Write-Host "  [FAIL] Petugas Acara masih bisa: $($bocor -join ', ')" -ForegroundColor Red }
 
-        Chk "Petugas Acara TULIS periode (harus 403)" (Api POST "akademik/periode" @{nama='X'} -Token $paTok) 403
+        $rp = Api POST "akademik/periode" @{nama='X'} -Token $paTok
+        Chk "Petugas Acara TULIS periode (harus 403)" $rp 403
+        # Pesan dibaca pengguna: tanpa rute mentah "(akademik/acara)"
+        if ($script:LAST_CHK -and "$($rp.resMsg)" -notmatch '^Akun Petugas Acara hanya dapat mengelola agenda sekolah\.$') {
+            $script:FAIL++; Write-Host "  [FAIL] pesan 403 Petugas Acara tak sesuai: $($rp.resMsg)" -ForegroundColor Red
+        }
     }
     # Penanda hanya boleh diberikan SuperAdmin/Admin
     if ($asTU) {
@@ -3042,6 +3110,24 @@ Chk "GET siswa/all?foto=1 (harus 200)" $r 200; if ($script:LAST_CHK) {
 Chk "foto=1 per_page=26 (di atas batas 25, harus 422)" (Api GET "siswa/all`?foto=1&per_page=26") 422
 Chk "foto=1 per_page=25 (batas, harus 200)" (Api GET "siswa/all`?foto=1&per_page=25") 200
 
+# Setiap URL foto di daftar harus bisa dibuka. Dulu baris yang path-nya tercatat tapi
+# berkasnya hilang tetap diberi URL -> 404 per baris (temuan app 2026-10-25).
+$akarUrl = $CFG.BaseUrl -replace '/api/?$', ''
+foreach ($modul in 'guru', 'siswa', 'karyawan') {
+    $r = Api GET "$modul/all`?foto=1&per_page=25"
+    if ($r.resCode -ne 200) { Skip "URL foto $modul bisa dibuka" "resCode=$($r.resCode)"; continue }
+    $urlFoto = @($r.data.data | Where-Object { $_.foto } | ForEach-Object { $_.foto })
+    $rusak = @()
+    foreach ($u in $urlFoto) {
+        try {
+            $res = Invoke-WebRequest -Uri "$akarUrl$u" -Headers @{ Authorization = "Bearer $($script:TOKEN)" } -UseBasicParsing -TimeoutSec $CFG.Timeout
+            if ($res.StatusCode -ne 200) { $rusak += "$u=$($res.StatusCode)" }
+        } catch { $rusak += "$u=$([int]$_.Exception.Response.StatusCode)" }
+    }
+    if ($rusak.Count -eq 0) { $script:PASS++; Write-Host "  [PASS] $modul/all?foto=1: $($urlFoto.Count) URL foto, semua bisa dibuka" -ForegroundColor Green }
+    else { $script:FAIL++; Write-Host "  [FAIL] $modul/all?foto=1 mengirim URL foto yang gagal: $($rusak -join ', ')" -ForegroundColor Red }
+}
+
 # URL foto menunjuk endpoint BER-AUTENTIKASI, bukan /storage publik. Kalau suatu
 # saat foto dipindah ke disk publik, tes ini yang menangkapnya.
 Chk "GET /siswa/foto/{id} tanpa token (harus 401)" (Api GET "siswa/foto/1" -Token " ") 401
@@ -3053,14 +3139,15 @@ Chk "tanpa foto per_page=200 tetap boleh (mode cache)" $r 200; if ($script:LAST_
 }
 
 # --- Email immutable: pesan jelas, bukan "tidak ada data" ---
-if ($guruId) {
-    $emailGuru = (Api GET "guru`?idGuru=$guruId").data.email
-    $r = Api POST "guru/update" @{ idGuru=$guruId; email=$emailGuru }
+# Guru uji kartu (16-A), bukan seed: uji ini ikut menimpa `agama`.
+if ($kartuGuruId) {
+    $emailGuru = (Api GET "guru`?idGuru=$kartuGuruId").data.email
+    $r = Api POST "guru/update" @{ idGuru=$kartuGuruId; email=$emailGuru }
     Chk "update dengan email saja (harus 400)" $r 400; if ($script:LAST_CHK) {
         if ("$($r.resMsg)" -match 'Email tidak dapat diubah') { $script:PASS++; Write-Host "  [PASS] pesan email-spesifik, bukan 'tidak ada data'" -ForegroundColor Green }
         else { $script:FAIL++; Write-Host "  [FAIL] pesan masih generik: $($r.resMsg)" -ForegroundColor Red }
     }
-    $r = Api POST "guru/update" @{ idGuru=$guruId; email='beda@example.com'; agama='Islam' }
+    $r = Api POST "guru/update" @{ idGuru=$kartuGuruId; email='beda@example.com'; agama='Islam' }
     Chk "update email BEDA + field lain (harus 202, bukan 500)" $r 202; if ($script:LAST_CHK) {
         if ("$($r.resMsg)" -match 'Email TIDAK ikut diubah') { $script:PASS++; Write-Host "  [PASS] pemanggil diberi tahu email diabaikan" -ForegroundColor Green }
         else { $script:FAIL++; Write-Host "  [FAIL] email diabaikan diam-diam: $($r.resMsg)" -ForegroundColor Red }
@@ -3433,6 +3520,17 @@ if ($CFG.SkipCleanup) {
             $r = Api DELETE "karyawan/$kid"
             $ok = ($r.resCode -eq 202 -or $r.resCode -eq 200 -or $r.resCode -eq 404)
             if ($ok) { Write-Host "  [CLEAN] DELETE karyawan id=$kid" -ForegroundColor DarkGray }
+        }
+    }
+
+    # Guru & siswa uji kartu (Phase 16-A)
+    foreach ($modul in 'guru', 'siswa') {
+        foreach ($rid in @($script:CREATED[$modul])) {
+            if (-not $rid) { continue }
+            $r = Api DELETE "$modul/$rid"
+            $ok = ($r.resCode -eq 202 -or $r.resCode -eq 200 -or $r.resCode -eq 404)
+            if ($ok) { Write-Host "  [CLEAN] DELETE $modul id=$rid" -ForegroundColor DarkGray }
+            else { Write-Host "  [WARN] DELETE $modul id=$rid gagal ($($r.resCode)) -- hapus manual" -ForegroundColor Yellow }
         }
     }
 

@@ -98,7 +98,7 @@ class MapelController extends Controller
                 $pageArr['path']
             );
 
-            return $this->response("List Mata Pelajaran.", Response::HTTP_OK, $pageArr);
+            return $this->response("Daftar mata pelajaran.", Response::HTTP_OK, $pageArr);
         } catch (Exception $e) {
             return $this->response($e->getMessage(), Response::HTTP_INTERNAL_SERVER_ERROR);
         }

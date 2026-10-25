@@ -58,7 +58,7 @@ class AkademikController extends Controller
     {
         try {
             if (!$request->filled('kelas_id')) {
-                return $this->response('Field kelas_id wajib diisi.', Response::HTTP_UNPROCESSABLE_ENTITY);
+                return $this->response('Kelas wajib dipilih.', Response::HTTP_UNPROCESSABLE_ENTITY);
             }
 
             // Validasi siswa_id: pastikan masih aktif di SiswaService
@@ -110,7 +110,7 @@ class AkademikController extends Controller
     {
         try {
             if (!$request->filled('kelas_id')) {
-                return $this->response('Field kelas_id wajib diisi.', Response::HTTP_UNPROCESSABLE_ENTITY);
+                return $this->response('Kelas wajib dipilih.', Response::HTTP_UNPROCESSABLE_ENTITY);
             }
 
             $kelasData = $this->decode(

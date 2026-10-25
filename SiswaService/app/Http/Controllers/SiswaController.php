@@ -61,7 +61,7 @@ class SiswaController extends Controller
             if ($perPage < 1) { $perPage = 1; }
             if ($perPage > $maksPerPage) {
                 return $this->response(
-                    "per_page maksimum {$maksPerPage}" . ($modeFoto ? ' saat foto=1 (foto berat).' : '.'),
+                    "Jumlah per halaman maksimal {$maksPerPage}" . ($modeFoto ? ' saat memuat foto.' : '.'),
                     Response::HTTP_UNPROCESSABLE_ENTITY
                 );
             }
@@ -146,8 +146,14 @@ class SiswaController extends Controller
                     ? collect()
                     : \Illuminate\Support\Facades\DB::table('siswas')->whereIn('id', $ids)->pluck('foto', 'id');
 
-                $pageArr['data'] = array_map(function ($row) use ($punya) {
-                    $row['punyaFoto'] = !empty($punya[$row['idSiswa'] ?? null] ?? null);
+                // Path saja tidak cukup: berkasnya bisa hilang (storage tidak ikut git,
+                // tertinggal saat proyek disalin ulang) dan URL-nya lalu 404 di setiap
+                // baris. Samakan dengan detail & endpoint foto: tanpa berkas = tanpa foto.
+                // Paling banyak 25 cek `exists` per halaman (batas per_page mode foto).
+                $disk = Storage::disk('private');
+                $pageArr['data'] = array_map(function ($row) use ($punya, $disk) {
+                    $path = $punya[$row['idSiswa'] ?? null] ?? null;
+                    $row['punyaFoto'] = !empty($path) && $disk->exists($path);
                     return $row;
                 }, $pageArr['data']);
             }
@@ -216,9 +222,9 @@ class SiswaController extends Controller
                 'telephone'    => 'required|digits_between:1,15',
                 'jenisKelamin' => 'required|in:Laki-Laki,Perempuan',
                 'tempatLahir'  => 'required|string|max:75',
-                'tanggalLahir' => 'required|date',
+                'tanggalLahir' => 'required|date_format:Y-m-d',
                 'agama'        => 'sometimes|nullable|in:' . self::AGAMA,
-                'tanggalMasuk' => 'required|date',
+                'tanggalMasuk' => 'required|date_format:Y-m-d',
                 'alamat'       => 'required|string|max:1000',
                 'foto'         => [
                     'required', 'file', 'image',
@@ -350,11 +356,11 @@ class SiswaController extends Controller
                 'telephone'    => 'sometimes|nullable|digits_between:1,15',
                 'jenisKelamin' => 'sometimes|in:Laki-Laki,Perempuan',
                 'status'       => 'sometimes|in:Aktif,Lulus,Berhenti,Pindah',
-                'statusDate'   => 'sometimes|date',
+                'statusDate'   => 'sometimes|date_format:Y-m-d',
                 'tempatLahir'  => 'sometimes|nullable|string|max:75',
-                'tanggalLahir' => 'sometimes|date',
+                'tanggalLahir' => 'sometimes|date_format:Y-m-d',
                 'agama'        => 'sometimes|nullable|in:' . self::AGAMA,
-                'tanggalMasuk' => 'sometimes|date',
+                'tanggalMasuk' => 'sometimes|date_format:Y-m-d',
                 'alamat'       => 'sometimes|nullable|string|max:1000',
                 'foto'         => [
                     'sometimes', 'file', 'image',

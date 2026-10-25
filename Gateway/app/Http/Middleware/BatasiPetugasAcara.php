@@ -87,7 +87,7 @@ class BatasiPetugasAcara
         }
 
         return $this->response(
-            'Akun Petugas Acara hanya dapat mengelola agenda sekolah (akademik/acara).',
+            'Akun Petugas Acara hanya dapat mengelola agenda sekolah.',
             Response::HTTP_FORBIDDEN
         );
     }

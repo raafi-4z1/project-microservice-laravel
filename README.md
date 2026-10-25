@@ -147,7 +147,7 @@ diakses lewat IP:
 ```powershell
 cd C:\laragon\etc\ssl\mkcert
 ..\mkcert.exe -cert-file gateway-lan.pem -key-file gateway-lan-key.pem `
-  gateway.test localhost 127.0.0.1 192.168.12.162 192.168.12.173 192.168.12.185 192.168.12.186
+  gateway.test localhost 127.0.0.1 192.168.12.162 192.168.12.173 192.168.12.179 192.168.12.185 192.168.12.186
 ```
 
 **Pakai nama berkas tetap** (`-cert-file`/`-key-file`), bukan nama bawaan mkcert:
@@ -265,6 +265,12 @@ Jika domain `.test` tidak terbaca (error "server not found") meskipun sudah di-r
 **Menggunakan web server lain (IIS, XAMPP, Nginx standalone, dll.):** Web server selain Laragon tidak memiliki DNS management otomatis. Kamu **wajib** menambahkan entri hosts di atas secara manual agar domain `.test` dapat dikenali sistem.
 
 ---
+
+> **Bahasa pesan (semua service).** `.env.example` berisi `APP_LOCALE=id`, sehingga pesan
+> validasi 422 berbahasa Indonesia dengan nama field manusiawi (mis. *"NISN sudah dipakai
+> data lain."*) dari `lang/id/validation.php`. App menampilkan `resMsg` apa adanya ke
+> pengguna, jadi **jangan** ubah ke `en`. Berkas `lang/id/validation.php` **identik** di
+> ketujuh service — bila diubah, salin ke semua.
 
 ### 3. Setup Gateway
 
@@ -678,8 +684,8 @@ Selalu jalankan `run-tests.ps1` sesudahnya. Kalau ada regresi,
 
 ### Testing Otomatis (PowerShell)
 
-Selain Postman, tersedia `run-tests.ps1` — suite end-to-end (**500 asersi**;
-terakhir 496 PASS / 0 FAIL / 1 SKIP — SKIP itu 4 asersi uji terminal yang ikut jalan
+Selain Postman, tersedia `run-tests.ps1` — suite end-to-end (**508 asersi**;
+terakhir 504 PASS / 0 FAIL / 1 SKIP — SKIP itu 4 asersi uji terminal yang ikut jalan
 bila `TEST_TERMINAL_ID/TOKEN` diset) mencakup auth, CRUD semua service, akademik,
 **upload foto asli** (6000×6000 ber-EXIF orientasi, sampai tersimpan tegak 360×480),
 **batas ukuran upload** (3 MB → 422, 9 MB → 413, keduanya JSON — bukan 500),
@@ -989,6 +995,15 @@ schtasks /create /tn "Backup SIM Sekolah" /sc daily /st 02:00 ^
 > Laragon → Menu → **MySQL → Install service** (atau Preferences → auto-start).
 
 Output `db-backups/` berisi data dan sudah di-`.gitignore`.
+
+> ⚠️ **Foto TIDAK ikut backup ini, juga tidak ikut git.** Foto guru/siswa/karyawan
+> disimpan sebagai berkas di `GuruService/`, `SiswaService/`, dan `KaryawanService/`
+> `storage/app/private/profiles/`; database hanya menyimpan path-nya. Backup ketiga
+> folder itu bersama dump DB, dan **salin juga saat memindah atau meng-clone ulang
+> proyek**. Kalau tidak, path di DB menunjuk berkas yang sudah tidak ada. Ini pernah
+> terjadi: proyek disalin ulang 2026-06-20 dan foto 12 guru/siswa aktif yang
+> diunggah sebelumnya hilang. Daftar & detail mengirim `foto: null` untuk berkas yang hilang; unggah
+> ulang fotonya lewat form ubah.
 
 ### Rotasi Log
 

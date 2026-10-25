@@ -80,7 +80,7 @@ return Application::configure(basePath: dirname(__DIR__))
                     'resCode' => 404,
                     'resPhrase' => "Not Found",
                     'resStatus' => "fail",
-                    'resMsg' => "Record not found.",
+                    'resMsg' => "Data atau alamat tidak ditemukan.",
                     'data' => $e->getMessage()
                 ], 404);
             // }
@@ -89,25 +89,43 @@ return Application::configure(basePath: dirname(__DIR__))
         // 🚫 Fallback untuk semua API exception
         $exceptions->render(function (Throwable $e, Request $request) {
             // if ($request->is('api/*')) {
-                $msg = "Unexpected Error.";
-                $err = 500;
+                // resPhrase = frasa HTTP teknis (Inggris, seperti ApiResponser; dipakai
+                // security-tests untuk membedakan Gateway dari service). resMsg = kalimat
+                // untuk pengguna: app menampilkannya apa adanya, jadi Bahasa Indonesia.
+                $phrase = "Unexpected Error";
+                $msg    = "Terjadi kesalahan yang tidak terduga.";
+                $err    = 500;
+                $sesiHabis = "Sesi tidak valid atau sudah berakhir. Silakan masuk lagi.";
 
                 if (str_contains($e->getMessage(), '[login]')) {
-                    $msg = "Authentication failed or token expired.";
-                    $err = 401;
+                    $phrase = "Unauthenticated";
+                    $msg    = $sesiHabis;
+                    $err    = 401;
                 } elseif (str_contains($e->getMessage(), 'method is not')) {
-                    $msg = "Method not Allowed.";
-                    $err = 405;
+                    $phrase = "Method Not Allowed";
+                    $msg    = "Metode permintaan tidak diizinkan untuk alamat ini.";
+                    $err    = 405;
                 } elseif (str_contains($e->getMessage(), 'Unauthenticated')) {
-                    $msg = "Unauthenticated";
-                    $err = 401;
+                    $phrase = "Unauthenticated";
+                    $msg    = $sesiHabis;
+                    $err    = 401;
                 } elseif ($e instanceof \Symfony\Component\HttpKernel\Exception\HttpExceptionInterface) {
                     // Status bawaan exception HTTP (413 PostTooLarge, abort(403), ...)
                     // dulu dibuang dan jatuh ke 500 — klien mengira server yang rusak.
-                    $err = $e->getStatusCode();
-                    $msg = $e instanceof \Illuminate\Http\Exceptions\PostTooLargeException
-                        ? 'Ukuran permintaan melebihi batas server (maks ' . strtoupper(ini_get('post_max_size')) . 'B).'
-                        : (\Symfony\Component\HttpFoundation\Response::$statusTexts[$err] ?? 'Error');
+                    $err    = $e->getStatusCode();
+                    $phrase = \Symfony\Component\HttpFoundation\Response::$statusTexts[$err] ?? 'Error';
+                    // resMsg tidak boleh frasa Inggris ("Forbidden", "Service Unavailable"):
+                    // app menampilkannya apa adanya.
+                    $msg    = match (true) {
+                        $e instanceof \Illuminate\Http\Exceptions\PostTooLargeException
+                              => 'Ukuran permintaan melebihi batas server (maks ' . strtoupper(ini_get('post_max_size')) . 'B).',
+                        $err === 400 => 'Permintaan tidak valid.',
+                        $err === 403 => 'Anda tidak berhak mengakses fitur ini.',
+                        $err === 409 => 'Permintaan bentrok dengan data yang ada.',
+                        $err === 415 => 'Format isi permintaan tidak didukung.',
+                        $err === 503 => 'Server sedang dalam pemeliharaan. Coba lagi nanti.',
+                        default      => "Permintaan tidak dapat diproses (kode {$err}).",
+                    };
                 }
 
                 // `data` dulu selalu berisi pesan exception mentah. Untuk 401/405
@@ -115,7 +133,10 @@ return Application::configure(basePath: dirname(__DIR__))
                 // tapi untuk 500 bisa apa saja — pernah terjadi SQL utuh beserta
                 // hash password. Jadi khusus 5xx: detail ke log, klien dapat kode.
                 $detail = $e->getMessage();
-                if ($err >= 500) {
+                // 503 = mode pemeliharaan (artisan down), bukan galat: jangan dicatat
+                // sebagai error dan jangan timpa pesannya dengan "kesalahan di server".
+                $galat  = $err >= 500 && $err !== 503;
+                if ($galat) {
                     $ref = strtoupper(bin2hex(random_bytes(4)));
                     \Illuminate\Support\Facades\Log::error("[{$ref}] " . $detail);
                     $msg    = "Terjadi kesalahan di server. Sertakan kode {$ref} saat melaporkannya.";
@@ -124,7 +145,7 @@ return Application::configure(basePath: dirname(__DIR__))
 
                 return response()->json([
                     'resCode' => $err,
-                    'resPhrase' => $msg,
+                    'resPhrase' => $galat ? "Internal Server Error" : $phrase,
                     'resStatus' => "fail",
                     'resMsg' => $msg,
                     'data' => $detail

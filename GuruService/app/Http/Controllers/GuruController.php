@@ -57,7 +57,7 @@ class GuruController extends Controller
             if ($perPage < 1) { $perPage = 1; }
             if ($perPage > $maksPerPage) {
                 return $this->response(
-                    "per_page maksimum {$maksPerPage}" . ($modeFoto ? ' saat foto=1 (foto berat).' : '.'),
+                    "Jumlah per halaman maksimal {$maksPerPage}" . ($modeFoto ? ' saat memuat foto.' : '.'),
                     Response::HTTP_UNPROCESSABLE_ENTITY
                 );
             }
@@ -129,8 +129,14 @@ class GuruController extends Controller
                     ? collect()
                     : \Illuminate\Support\Facades\DB::table('gurus')->whereIn('id', $ids)->pluck('foto', 'id');
 
-                $pageArr['data'] = array_map(function ($row) use ($punya) {
-                    $row['punyaFoto'] = !empty($punya[$row['idGuru'] ?? null] ?? null);
+                // Path saja tidak cukup: berkasnya bisa hilang (storage tidak ikut git,
+                // tertinggal saat proyek disalin ulang) dan URL-nya lalu 404 di setiap
+                // baris. Samakan dengan detail & endpoint foto: tanpa berkas = tanpa foto.
+                // Paling banyak 25 cek `exists` per halaman (batas per_page mode foto).
+                $disk = Storage::disk('private');
+                $pageArr['data'] = array_map(function ($row) use ($punya, $disk) {
+                    $path = $punya[$row['idGuru'] ?? null] ?? null;
+                    $row['punyaFoto'] = !empty($path) && $disk->exists($path);
                     return $row;
                 }, $pageArr['data']);
             }
@@ -201,7 +207,7 @@ class GuruController extends Controller
                 'telephone'          => 'required|digits_between:1,15',
                 'jenisKelamin'       => 'required|in:Laki-Laki,Perempuan',
                 'tempatLahir'        => 'required|string|max:75',
-                'tanggalLahir'       => 'required|date',
+                'tanggalLahir'       => 'required|date_format:Y-m-d',
                 // Kolom enum: nilai di luar daftar juga ditolak MySQL -> 500.
                 'agama'              => 'sometimes|nullable|in:' . self::AGAMA,
                 'statusPernikahan'   => 'sometimes|nullable|in:' . self::STATUS_PERNIKAHAN,
@@ -219,7 +225,7 @@ class GuruController extends Controller
                 ],
                 'statusKepegawaian'  => 'required|string|max:35',
                 'nomorSKPengangkatan'=> 'sometimes|nullable|digits_between:1,50',
-                'tanggalMasuk'       => 'required|date',
+                'tanggalMasuk'       => 'required|date_format:Y-m-d',
                 'jabatan'            => 'required|string|max:25',
                 'nomorSertifikasi'   => 'sometimes|nullable|digits_between:1,35',
                 'pendidikanTerakhir' => 'required|string|max:50',
@@ -332,7 +338,7 @@ class GuruController extends Controller
                 'telephone'          => 'sometimes|nullable|digits_between:1,15',
                 'jenisKelamin'       => 'sometimes|in:Laki-Laki,Perempuan',
                 'tempatLahir'        => 'sometimes|nullable|string|max:75',
-                'tanggalLahir'       => 'sometimes|date',
+                'tanggalLahir'       => 'sometimes|date_format:Y-m-d',
                 'agama'              => 'sometimes|nullable|in:' . self::AGAMA,
                 'statusPernikahan'   => 'sometimes|nullable|in:' . self::STATUS_PERNIKAHAN,
                 'alamat'             => 'sometimes|nullable|string|max:1000',
@@ -343,7 +349,7 @@ class GuruController extends Controller
                 ],
                 'statusKepegawaian'  => 'sometimes|nullable|string|max:35',
                 'nomorSKPengangkatan'=> 'sometimes|nullable|digits_between:1,50',
-                'tanggalMasuk'       => 'sometimes|date',
+                'tanggalMasuk'       => 'sometimes|date_format:Y-m-d',
                 'jabatan'            => 'sometimes|nullable|string|max:25',
                 'nomorSertifikasi'   => 'sometimes|nullable|digits_between:1,35',
                 'pendidikanTerakhir' => 'sometimes|nullable|string|max:50',
