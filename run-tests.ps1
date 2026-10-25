@@ -1233,6 +1233,25 @@ if ($testPengampuId -and $jam1Id -and $jam3Id) {
     }
     Chk "POST /akademik/jadwal jam_selesai < jam_mulai (harus 422)" $r 422
 
+    # 10-D2. Jadwal 1 JP (jam mulai = jam selesai) SAH — jam selesai inklusif, jadi
+    # ke-1 s.d. ke-1 = satu jam pelajaran (BK, Mulok). Dulu ditolak 422.
+    $jadwal1Jp = $null
+    foreach ($hx in $hariList) {
+        if ($hx -eq $usedHari) { continue }
+        $r = Api POST "akademik/jadwal" @{
+            pengampu_mapel_id = $testPengampuId; hari = $hx
+            jam_mulai_id = $jam1Id; jam_selesai_id = $jam1Id; ruangan = "Kelas 1 JP"
+        }
+        if ($r.resCode -eq 201) { $jadwal1Jp = $r.data.idJadwal; break }
+        if ($r.resCode -ne 409) { break }   # 409 = guru/kelas sudah terisi di hari itu, coba hari lain
+    }
+    if ($jadwal1Jp) {
+        $script:PASS++; Write-Host "  [PASS 201] POST /akademik/jadwal 1 JP (jam mulai = jam selesai)" -ForegroundColor Green
+        Api DELETE "akademik/jadwal/$jadwal1Jp" | Out-Null
+    } else {
+        $script:FAIL++; Write-Host "  [FAIL $($r.resCode)] POST /akademik/jadwal 1 JP (harus 201) -- $($r.resMsg)" -ForegroundColor Red
+    }
+
     # 10-E. GET jadwal by kelas
     $jadwalKelasId = if ($pengampuKelasId) { $pengampuKelasId } else { $validKelasId }
     if ($jadwalKelasId) {
@@ -1469,6 +1488,40 @@ if ($testSiswaKelasId -and $testPengampuId) {
         $r = Api GET "akademik/nilai/siswa/$testSiswaId`?tahun_ajaran=$tahun&semester=$semester"
         Chk "GET /akademik/nilai/siswa/{id}" $r 200
         if ($r.data) { Info "Nilai siswa id=${testSiswaId}: $($r.data.Count) record" }
+    }
+
+    # 12-H. Siswa PINDAH kelas: nilainya tak lagi ikut daftar & ranking kelas lama.
+    # pindahKelas memindah baris siswa_kelas yang sama, sedang nilai tetap menunjuk
+    # pengampu kelas lama — dulu siswa itu tetap tampil di Daftar Nilai guru kelas lama
+    # dan ikut diperingkat ("2 dari 3" untuk kelas berisi 1 siswa). Nilainya TIDAK
+    # dihapus: tetap milik siswa (nilai/siswa). Siswa dikembalikan di akhir blok.
+    if ($testNilaiId -and $testSiswaKelasKelas) {
+        $qpN  = "tahun_ajaran=$([uri]::EscapeDataString($tahun))&semester=$semester"
+        $diDaftar = { @((Api GET "akademik/nilai/pengampu/$testPengampuId").data | Where-Object { $_.siswaKelasId -eq $testSiswaKelasId }).Count -gt 0 }
+        $diRanking = { @((Api GET "akademik/nilai/ranking/kelas/$testSiswaKelasKelas`?$qpN").data.ranking | Where-Object { "$($_.siswaId)" -eq "$testSiswaId" }).Count -gt 0 }
+        $rankingSebelum = & $diRanking
+        if (& $diDaftar) {
+            $kelasAsal = $testSiswaKelasKelas; $dipindah = $false
+            foreach ($kl in $allKelas) {
+                if ($kl.idKelas -eq $kelasAsal) { continue }
+                $r = Api PATCH "akademik/kelas/assign/$testSiswaKelasId" @{ kelas_id = $kl.idKelas }
+                if ($r.resCode -eq 200) { $dipindah = $true; break }   # 409 = kelas tujuan penuh
+            }
+            if ($dipindah) {
+                if (-not (& $diDaftar)) { $script:PASS++; Write-Host "  [PASS] siswa yang pindah tak lagi di Daftar Nilai pengampu kelas lama" -ForegroundColor Green }
+                else { $script:FAIL++; Write-Host "  [FAIL] siswa yang sudah pindah MASIH di nilai/pengampu kelas lama" -ForegroundColor Red }
+                if ($rankingSebelum) {
+                    if (-not (& $diRanking)) { $script:PASS++; Write-Host "  [PASS] siswa yang pindah tak lagi diperingkat di kelas lama" -ForegroundColor Green }
+                    else { $script:FAIL++; Write-Host "  [FAIL] siswa yang sudah pindah MASIH diperingkat di kelas lama" -ForegroundColor Red }
+                } else { Info "ranking: siswa uji belum punya nilai akhir — cek ranking dilewati" }
+                $ns = Api GET "akademik/nilai/siswa/$testSiswaId`?$qpN"
+                if (@($ns.data | Where-Object { $_.idNilai -eq $testNilaiId }).Count) { $script:PASS++; Write-Host "  [PASS] nilai siswa yang pindah tetap ada di nilai/siswa (tidak hilang)" -ForegroundColor Green }
+                else { $script:FAIL++; Write-Host "  [FAIL] nilai siswa yang pindah ikut hilang dari nilai/siswa" -ForegroundColor Red }
+                Chk "kembalikan siswa uji ke kelas asal (200)" (Api PATCH "akademik/kelas/assign/$testSiswaKelasId" @{ kelas_id = $kelasAsal }) 200
+            } else { Skip "Nilai siswa pindah kelas" "tidak ada kelas tujuan yang muat" }
+        } else {
+            $script:FAIL++; Write-Host "  [FAIL] nilai siswa uji tidak tampil di daftar pengampunya sendiri (sebelum pindah)" -ForegroundColor Red
+        }
     }
 
 } else {
@@ -2091,7 +2144,10 @@ if ($asTU -and $asBiasa) {
         "akademik/nilai/siswa/$siswaUji",
         "akademik/absensi/rekap/harian/kelas/$kelasUji",
         "akademik/absensi/rekap/harian/siswa/$siswaUji",
-        "akademik/absensi/rekap/pelajaran/siswa/$siswaUji"
+        "akademik/absensi/rekap/pelajaran/siswa/$siswaUji",
+        # Roster kelas = data siswa; dulu terbuka untuk semua role (temuan uji app 2026-10-24)
+        "akademik/kelas/$kelasUji/siswa",
+        "akademik/siswa/$siswaUji/kelas"
     )) {
         $r = Api GET "$ep`?$qpP" -Token $asBiasa.tok
         Chk "Karyawan biasa -> $ep (harus 403)" $r 403
@@ -2340,6 +2396,65 @@ if ($nipAda) {
     }
 } else {
     Skip "POST /karyawan NIP duplikat" "tidak ada karyawan sebagai acuan NIP"
+}
+
+# -- Panjang & duplikat: input yang melebihi kolom harus 422, bukan 500 --
+# Temuan uji app 2026-10-24: NIP PNS 18 digit -> 500, karena kolom gurus.nip 16 dan
+# validasinya `numeric` tanpa batas. Pola yang sama ada di hampir semua field teks
+# Guru/Siswa/Karyawan, plus NIK/NIP/NISN milik record lain lewat UPDATE (duplicate key).
+# Identitas memakai yyMMddHHmmss: record uji yang dihapus tetap memegang NIK/NIP-nya,
+# jadi stempel jam saja bisa bertabrakan dengan sisa uji hari lain.
+$uidPj = Get-Date -Format 'yyMMddHHmmss'
+$imgPj = Join-Path ([System.IO.Path]::GetTempPath()) "uji-panjang-$uidPj.jpg"
+New-JpegExif6 $imgPj 600
+$guruPj = @{
+    email = "pj.$uidPj@example.com"; nik = "31$uidPj"; nip = "198001$uidPj"; namaLengkap = "Uji NIP $TS"
+    telephone = '081234567890'; jenisKelamin = 'Laki-Laki'; tempatLahir = 'Tanjung'; tanggalLahir = '1990-01-01'
+    alamat = 'Jl. Uji'; statusKepegawaian = 'PNS'; tanggalMasuk = '2020-01-01'; jabatan = 'Guru'
+    pendidikanTerakhir = 'S1'; jurusan = 'Matematika'; universitas = 'Univ Uji'; tahunLulus = '2012'
+}
+$r = Api-Upload "guru" $guruPj $imgPj -FileMime 'image/jpeg'
+Chk "POST /guru NIP 18 digit (NIP PNS, harus 201)" $r 201
+if ($script:LAST_CHK -and $r.data.idGuru) { Api DELETE "guru/$($r.data.idGuru)" | Out-Null }
+
+# Tiap kasus hanya SATU field yang salah, dan identitasnya sendiri — supaya tidak
+# "tertolak duluan" karena duplikat. Pesan 422 wajib menyebut field-nya: tanpa itu tes
+# bisa lulus walau penolakannya karena alasan lain.
+$siswaPj = @{
+    email = "ps.$uidPj@example.com"; nisn = "35$uidPj"; namaLengkap = "Uji NISN $TS"; telephone = '081234567890'
+    jenisKelamin = 'Laki-Laki'; tempatLahir = 'Tanjung'; tanggalLahir = '2010-01-01'; tanggalMasuk = '2024-07-01'
+    alamat = 'Jl. Uji'; namaIbu = 'Ibu Uji'
+}
+$kasusPj = @(
+    @{ n = 'POST /guru nik 17 digit';             u = 'guru';     f = $guruPj;  k = 'nik';         v = ('1' * 17); pola = 'nik' }
+    @{ n = 'POST /guru namaLengkap 80 huruf';     u = 'guru';     f = $guruPj;  k = 'namaLengkap'; v = ('A' * 80); pola = 'nama lengkap' }
+    @{ n = 'POST /siswa nisn 17 digit';           u = 'siswa';    f = $siswaPj; k = 'nisn';        v = ('2' * 17); pola = 'nisn' }
+    @{ n = 'POST /siswa namaIbu 80 huruf';        u = 'siswa';    f = $siswaPj; k = 'namaIbu';     v = ('A' * 80); pola = 'nama ibu' }
+)
+$i = 0
+foreach ($c in $kasusPj) {
+    $i++; $f = $c.f.Clone()
+    foreach ($id in 'nik', 'nip', 'nisn') { if ($f.ContainsKey($id)) { $f[$id] = "4$i$uidPj" } }
+    $f['email'] = "pj$i.$uidPj@example.com"; $f[$c.k] = $c.v
+    $r = Api-Upload $c.u $f $imgPj -FileMime 'image/jpeg'
+    Chk "$($c.n) (harus 422, bukan 500)" $r 422
+    if ($script:LAST_CHK -and "$($r.resMsg)" -notmatch $c.pola) { $script:FAIL++; Write-Host "  [FAIL] 422 tapi bukan karena $($c.k): $($r.resMsg)" -ForegroundColor Red }
+}
+$r = Api POST "karyawan" @{ email = "pk.$uidPj@example.com"; nip = "36$uidPj"; namaLengkap = ('A' * 80); jabatan = 'Satpam' }
+Chk "POST /karyawan namaLengkap 80 huruf (harus 422, bukan 500)" $r 422
+Remove-Item $imgPj -ErrorAction SilentlyContinue
+
+# Update dengan nomor identitas milik record LAIN: dulu tanpa cek unik -> 500 duplicate key.
+foreach ($d in @(
+    @{ modul = 'guru';     idKey = 'idGuru';     nomor = 'nip' }
+    @{ modul = 'siswa';    idKey = 'idSiswa';    nomor = 'nisn' }
+    @{ modul = 'karyawan'; idKey = 'idKaryawan'; nomor = 'nip' }
+)) {
+    $dua = @((Api GET "$($d.modul)/all`?per_page=2").data.data)
+    if ($dua.Count -ge 2 -and $dua[1].($d.nomor)) {
+        $r = Api POST "$($d.modul)/update" @{ $d.idKey = $dua[0].($d.idKey); $d.nomor = "$($dua[1].($d.nomor))" }
+        Chk "POST /$($d.modul)/update $($d.nomor) milik record lain (harus 422, bukan 500)" $r 422
+    } else { Skip "POST /$($d.modul)/update $($d.nomor) duplikat" "butuh minimal 2 record" }
 }
 
 # -- Tidak ada respons error yang boleh membocorkan detail internal --

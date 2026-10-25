@@ -18,6 +18,10 @@ class GuruController extends Controller
 {
     use ApiResponser;
 
+    // Harus sama persis dengan enum di migrasi create_gurus_table.
+    private const AGAMA             = 'Islam,Budha,Kristen Protestan,Katolik,Hindu';
+    private const STATUS_PERNIKAHAN = 'Menikah,Lajang,Single';
+
     public function index(Request $request)
     {
         try {
@@ -186,17 +190,22 @@ class GuruController extends Controller
             $validate = Validator::make($request->all(), [
                 // Unik di level DB — tanpa aturan unique di sini duplikatnya
                 // meledak jadi 500 dari driver, bukan 422 yang bisa ditampilkan.
-                'email'              => ['required', 'email', \Illuminate\Validation\Rule::unique('gurus', 'email')->whereNull('deleted_at')],
-                'nik'                => 'required|numeric|unique:gurus,nik',
-                'nip'                => 'required|numeric|unique:gurus,nip',
-                'namaLengkap'        => 'required',
-                'telephone'          => 'required|numeric',
+                // Setiap batas = lebar kolomnya. Tanpa itu input kepanjangan lolos validasi
+                // lalu MySQL menolaknya ("Data too long") -> 500, bukan 422. Nomor identitas
+                // memakai digits_between: `numeric|max:N` membatasi NILAI angka, bukan
+                // jumlah digit. Field opsional `nullable`: form mengirim isian kosong.
+                'email'              => ['required', 'email', 'max:50', \Illuminate\Validation\Rule::unique('gurus', 'email')->whereNull('deleted_at')],
+                'nik'                => 'required|digits_between:1,16|unique:gurus,nik',
+                'nip'                => 'required|digits_between:1,20|unique:gurus,nip',   // NIP PNS 18 digit
+                'namaLengkap'        => 'required|string|max:75',
+                'telephone'          => 'required|digits_between:1,15',
                 'jenisKelamin'       => 'required|in:Laki-Laki,Perempuan',
-                'tempatLahir'        => 'required',
+                'tempatLahir'        => 'required|string|max:75',
                 'tanggalLahir'       => 'required|date',
-                'agama'              => 'sometimes',
-                'statusPernikahan'   => 'sometimes',
-                'alamat'             => 'required',
+                // Kolom enum: nilai di luar daftar juga ditolak MySQL -> 500.
+                'agama'              => 'sometimes|nullable|in:' . self::AGAMA,
+                'statusPernikahan'   => 'sometimes|nullable|in:' . self::STATUS_PERNIKAHAN,
+                'alamat'             => 'required|string|max:1000',
                 'foto'               => [
                     'required', 'file', 'image',
                     'mimes:jpeg,png,jpg,gif', 'max:2048', 'bail',
@@ -208,16 +217,16 @@ class GuruController extends Controller
                     // yang hanya membaca header, jadi penolakan terjadi SEBELUM decode.
                     'dimensions:min_width=360,min_height=480,max_width=6000,max_height=6000',
                 ],
-                'statusKepegawaian'  => 'required',
-                'nomorSKPengangkatan'=> 'sometimes|numeric',
+                'statusKepegawaian'  => 'required|string|max:35',
+                'nomorSKPengangkatan'=> 'sometimes|nullable|digits_between:1,50',
                 'tanggalMasuk'       => 'required|date',
-                'jabatan'            => 'required',
-                'nomorSertifikasi'   => 'sometimes|numeric',
-                'pendidikanTerakhir' => 'required',
-                'jurusan'            => 'required',
-                'universitas'        => 'required',
-                'tahunLulus'         => 'required',
-                'pelatihan'          => 'sometimes',
+                'jabatan'            => 'required|string|max:25',
+                'nomorSertifikasi'   => 'sometimes|nullable|digits_between:1,35',
+                'pendidikanTerakhir' => 'required|string|max:50',
+                'jurusan'            => 'required|string|max:75',
+                'universitas'        => 'required|string|max:100',
+                'tahunLulus'         => 'required|max:7',
+                'pelatihan'          => 'sometimes|nullable|string|max:75',
             ]);
 
             if ($validate->fails()) {
@@ -315,31 +324,33 @@ class GuruController extends Controller
         try {
             $validate = Validator::make($request->all(), [
                 'idGuru'             => 'required|exists:gurus,id',
-                'nik'                => 'sometimes|numeric',
-                'nip'                => 'sometimes|numeric',
-                'namaLengkap'        => 'sometimes',
-                'telephone'          => 'sometimes|numeric',
+                // Unik terhadap guru LAIN (termasuk yang terhapus — index DB mencakupnya).
+                // Dulu tanpa cek ini, NIK/NIP milik guru lain lolos lalu jadi 500 duplicate key.
+                'nik'                => ['sometimes', 'nullable', 'digits_between:1,16', \Illuminate\Validation\Rule::unique('gurus', 'nik')->ignore($request->idGuru)],
+                'nip'                => ['sometimes', 'nullable', 'digits_between:1,20', \Illuminate\Validation\Rule::unique('gurus', 'nip')->ignore($request->idGuru)],
+                'namaLengkap'        => 'sometimes|nullable|string|max:75',
+                'telephone'          => 'sometimes|nullable|digits_between:1,15',
                 'jenisKelamin'       => 'sometimes|in:Laki-Laki,Perempuan',
-                'tempatLahir'        => 'sometimes',
+                'tempatLahir'        => 'sometimes|nullable|string|max:75',
                 'tanggalLahir'       => 'sometimes|date',
-                'agama'              => 'sometimes',
-                'statusPernikahan'   => 'sometimes',
-                'alamat'             => 'sometimes',
+                'agama'              => 'sometimes|nullable|in:' . self::AGAMA,
+                'statusPernikahan'   => 'sometimes|nullable|in:' . self::STATUS_PERNIKAHAN,
+                'alamat'             => 'sometimes|nullable|string|max:1000',
                 'foto'               => [
                     'sometimes', 'file', 'image',
                     'mimes:jpeg,png,jpg,gif', 'max:2048', 'bail',
                     'dimensions:min_width=360,min_height=480,max_width=6000,max_height=6000',
                 ],
-                'statusKepegawaian'  => 'sometimes',
-                'nomorSKPengangkatan'=> 'sometimes|numeric',
+                'statusKepegawaian'  => 'sometimes|nullable|string|max:35',
+                'nomorSKPengangkatan'=> 'sometimes|nullable|digits_between:1,50',
                 'tanggalMasuk'       => 'sometimes|date',
-                'jabatan'            => 'sometimes',
-                'nomorSertifikasi'   => 'sometimes|numeric',
-                'pendidikanTerakhir' => 'sometimes',
-                'jurusan'            => 'sometimes',
-                'universitas'        => 'sometimes',
-                'tahunLulus'         => 'sometimes',
-                'pelatihan'          => 'sometimes',
+                'jabatan'            => 'sometimes|nullable|string|max:25',
+                'nomorSertifikasi'   => 'sometimes|nullable|digits_between:1,35',
+                'pendidikanTerakhir' => 'sometimes|nullable|string|max:50',
+                'jurusan'            => 'sometimes|nullable|string|max:75',
+                'universitas'        => 'sometimes|nullable|string|max:100',
+                'tahunLulus'         => 'sometimes|nullable|max:7',
+                'pelatihan'          => 'sometimes|nullable|string|max:75',
             ], [
                 'idGuru.exists' => "Guru dengan id:{$request->idGuru} tidak ada di database.",
             ]);

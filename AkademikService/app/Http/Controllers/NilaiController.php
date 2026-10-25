@@ -205,8 +205,14 @@ class NilaiController extends Controller
                 return $tolak;
             }
 
+            // Hanya anggota AKTIF kelas pengampu ini. pindahKelas memindah baris siswa_kelas
+            // yang sama, sedang nilainya tetap menunjuk pengampu kelas lama — dulu siswa yang
+            // sudah pindah/dikeluarkan tetap tampil di Daftar Nilai guru kelas lama. Nilainya
+            // tidak hilang: tetap ada di nilai/siswa & raport milik siswa itu.
+            $kelasPengampu = PengampuMapel::whereKey($pengampuId)->value('kelas_id');
             $records = Nilai::with(['siswaKelas', 'pengampuMapel'])
                 ->where('pengampu_mapel_id', $pengampuId)
+                ->whereHas('siswaKelas', fn ($q) => $q->where('kelas_id', $kelasPengampu))
                 ->orderBy('siswa_kelas_id')
                 ->get()
                 ->map(fn($r) => $this->toApiArray($r));
@@ -239,6 +245,8 @@ class NilaiController extends Controller
                     if ($request->filled('tahun_ajaran')) $q->where('tahun_ajaran', $request->tahun_ajaran);
                     if ($request->filled('semester'))     $q->where('semester', $request->semester);
                 })
+                // Anggota aktif kelas ini saja (lihat getByPengampu).
+                ->whereHas('siswaKelas', fn ($q) => $q->where('kelas_id', $kelasId))
                 ->orderBy('siswa_kelas_id')
                 ->orderBy('pengampu_mapel_id')
                 ->get()
@@ -424,6 +432,9 @@ class NilaiController extends Controller
                 ->whereNull('sk.deleted_at')
                 ->whereNull('pm.deleted_at')
                 ->where('pm.kelas_id', $kelasId)
+                // Siswa yang sudah pindah tak ikut diperingkat di kelas lamanya: dulu kelas
+                // berisi 1 siswa memberi "peringkat 2 dari 3" (lihat getByPengampu).
+                ->where('sk.kelas_id', $kelasId)
                 ->where('pm.tahun_ajaran', $request->tahun_ajaran)
                 ->where('pm.semester', $request->semester)
                 ->whereNotNull('n.nilai_akhir')

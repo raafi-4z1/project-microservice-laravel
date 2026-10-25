@@ -187,15 +187,16 @@ class KaryawanController extends Controller
                 // `email` & `nip` unik di level DB. Tanpa aturan unique di sini,
                 // duplikatnya lolos validasi lalu meledak sebagai 500 dari driver DB
                 // alih-alih 422 yang bisa ditampilkan ke pengguna.
-                'email'             => ['required', 'email', \Illuminate\Validation\Rule::unique('karyawans', 'email')->whereNull('deleted_at')],
+                // Batas = lebar kolom; tanpa itu input kepanjangan jadi 500 dari MySQL.
+                'email'             => ['required', 'email', 'max:50', \Illuminate\Validation\Rule::unique('karyawans', 'email')->whereNull('deleted_at')],
                 'nip'               => 'required|string|max:20|unique:karyawans,nip',
-                'namaLengkap'       => 'required',
-                'jabatan'           => 'required',
+                'namaLengkap'       => 'required|string|max:75',
+                'jabatan'           => 'required|string|max:50',
                 'isAdminSekolah'    => 'sometimes|boolean',
-                'statusKepegawaian' => 'sometimes',
-                'jenisKelamin'      => 'sometimes|in:Laki-Laki,Perempuan',
-                'noTelp'            => 'sometimes|numeric',
-                'alamat'            => 'sometimes',
+                'statusKepegawaian' => 'sometimes|nullable|string|max:35',
+                'jenisKelamin'      => 'sometimes|nullable|in:Laki-Laki,Perempuan',
+                'noTelp'            => 'sometimes|nullable|digits_between:1,15',
+                'alamat'            => 'sometimes|nullable|string|max:1000',
                 'foto'              => [
                     'sometimes', 'file', 'image',
                     'mimes:jpeg,png,jpg,gif', 'max:2048', 'bail',
@@ -291,14 +292,16 @@ class KaryawanController extends Controller
         try {
             $validate = Validator::make($request->all(), [
                 'idKaryawan'        => 'required|exists:karyawans,id',
-                'nip'               => 'sometimes|string|max:20',
-                'namaLengkap'       => 'sometimes',
-                'jabatan'           => 'sometimes',
+                // Unik terhadap karyawan LAIN (termasuk yang terhapus — index DB mencakupnya).
+                // Dulu tanpa cek ini, NIP milik karyawan lain lolos lalu jadi 500 duplicate key.
+                'nip'               => ['sometimes', 'nullable', 'string', 'max:20', \Illuminate\Validation\Rule::unique('karyawans', 'nip')->ignore($request->idKaryawan)],
+                'namaLengkap'       => 'sometimes|nullable|string|max:75',
+                'jabatan'           => 'sometimes|nullable|string|max:50',
                 'isAdminSekolah'    => 'sometimes|boolean',
-                'statusKepegawaian' => 'sometimes',
-                'jenisKelamin'      => 'sometimes|in:Laki-Laki,Perempuan',
-                'noTelp'            => 'sometimes|numeric',
-                'alamat'            => 'sometimes',
+                'statusKepegawaian' => 'sometimes|nullable|string|max:35',
+                'jenisKelamin'      => 'sometimes|nullable|in:Laki-Laki,Perempuan',
+                'noTelp'            => 'sometimes|nullable|digits_between:1,15',
+                'alamat'            => 'sometimes|nullable|string|max:1000',
                 'foto'              => [
                     'sometimes', 'file', 'image',
                     'mimes:jpeg,png,jpg,gif', 'max:2048', 'bail',

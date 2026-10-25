@@ -67,26 +67,30 @@ Base URL: `https://gateway.test/api`
 
 | Field | Wajib | Keterangan |
 |-------|-------|------------|
-| `email` | ✅ | Email unik |
-| `nisn` | ✅ | Nomor Induk Siswa Nasional (angka) |
-| `namaLengkap` | ✅ | Nama lengkap |
-| `telephone` | ✅ | Nomor telepon |
+| `email` | ✅ | Email unik, maks 50 karakter |
+| `nisn` | ✅ | Nomor Induk Siswa Nasional, digit saja, maks 16 digit, unik |
+| `namaLengkap` | ✅ | Nama lengkap, maks 75 karakter |
+| `telephone` | ✅ | Nomor telepon, digit saja, maks 15 digit |
 | `jenisKelamin` | ✅ | `Laki-Laki` atau `Perempuan` |
-| `tempatLahir` | ✅ | Kota tempat lahir |
+| `tempatLahir` | ✅ | Kota tempat lahir, maks 75 karakter |
 | `tanggalLahir` | ✅ | Format `YYYY-MM-DD` |
 | `tanggalMasuk` | ✅ | Format `YYYY-MM-DD` |
-| `alamat` | ✅ | Alamat lengkap |
-| `namaIbu` | ✅ | Nama ibu kandung |
+| `alamat` | ✅ | Alamat lengkap, maks 1000 karakter |
+| `namaIbu` | ✅ | Nama ibu kandung, maks 75 karakter |
 | `foto` | ✅ | File gambar (lihat [Ketentuan Foto](#ketentuan-foto)) |
-| `agama` | ❌ | Agama |
-| `namaAyah` | ❌ | Nama ayah |
-| `pekerjaanAyah` | ❌ | Pekerjaan ayah |
-| `pekerjaanIbu` | ❌ | Pekerjaan ibu |
-| `noTelpAyah` | ❌ | No. telepon ayah (angka) |
-| `noTelpIbu` | ❌ | No. telepon ibu (angka) |
-| `namaWali` | ❌ | Nama wali |
-| `hubunganWali` | ❌ | Hubungan dengan wali |
-| `noTelpWali` | ❌ | No. telepon wali (angka) |
+| `agama` | ❌ | `Islam`, `Budha`, `Kristen Protestan`, `Katolik`, atau `Hindu` |
+| `namaAyah` | ❌ | Nama ayah, maks 75 karakter |
+| `pekerjaanAyah` | ❌ | Pekerjaan ayah, maks 75 karakter |
+| `pekerjaanIbu` | ❌ | Pekerjaan ibu, maks 75 karakter |
+| `noTelpAyah` | ❌ | No. telepon ayah, digit saja, maks 15 digit |
+| `noTelpIbu` | ❌ | No. telepon ibu, digit saja, maks 15 digit |
+| `namaWali` | ❌ | Nama wali, maks 75 karakter |
+| `hubunganWali` | ❌ | Hubungan dengan wali, maks 75 karakter |
+| `noTelpWali` | ❌ | No. telepon wali, digit saja, maks 15 digit |
+
+Semua batas = lebar kolom database. Input yang melebihinya dibalas **422** dengan
+pesan per field (dulu lolos validasi lalu ditolak MySQL → 500). Pada `POST /siswa/update`,
+`nisn` milik siswa **lain** (termasuk yang sudah dihapus) juga dibalas 422.
 
 ### POST /siswa/update (update siswa)
 

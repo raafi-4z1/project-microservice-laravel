@@ -678,11 +678,13 @@ Selalu jalankan `run-tests.ps1` sesudahnya. Kalau ada regresi,
 
 ### Testing Otomatis (PowerShell)
 
-Selain Postman, tersedia `run-tests.ps1` — suite end-to-end (**482 asersi**;
-terakhir 478 PASS / 0 FAIL / 1 SKIP — SKIP itu 4 asersi uji terminal yang ikut jalan
+Selain Postman, tersedia `run-tests.ps1` — suite end-to-end (**500 asersi**;
+terakhir 496 PASS / 0 FAIL / 1 SKIP — SKIP itu 4 asersi uji terminal yang ikut jalan
 bila `TEST_TERMINAL_ID/TOKEN` diset) mencakup auth, CRUD semua service, akademik,
 **upload foto asli** (6000×6000 ber-EXIF orientasi, sampai tersimpan tegak 360×480),
 **batas ukuran upload** (3 MB → 422, 9 MB → 413, keduanya JSON — bukan 500),
+**batas panjang field & duplikat saat update** (melebihi kolom / NIP milik record lain → 422),
+nilai & ranking hanya **anggota aktif** kelas (siswa yang pindah tak ikut kelas lama),
 **absensi** (kartu/QR, keluar, rekap, jendela PIN, wali kelas, autentikasi
 terminal), RBAC 5 akun (termasuk pasangan pembanding karyawan biasa vs
 Administrator Sekolah), **privasi baca** (penyaringan PII direktori + oracle

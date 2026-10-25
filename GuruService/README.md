@@ -61,28 +61,32 @@ Base URL: `https://gateway.test/api`
 
 | Field | Wajib | Keterangan |
 |-------|-------|------------|
-| `email` | ✅ | Email unik |
-| `nik` | ✅ | Nomor Induk Kependudukan (maks 16 digit) |
-| `nip` | ✅ | Nomor Induk Pegawai (maks 16 digit) |
-| `namaLengkap` | ✅ | Nama lengkap |
-| `telephone` | ✅ | Nomor telepon |
+| `email` | ✅ | Email unik, maks 50 karakter |
+| `nik` | ✅ | Nomor Induk Kependudukan, digit saja, maks 16 digit, unik |
+| `nip` | ✅ | Nomor Induk Pegawai, digit saja, **maks 20 digit** (NIP PNS = 18), unik |
+| `namaLengkap` | ✅ | Nama lengkap, maks 75 karakter |
+| `telephone` | ✅ | Nomor telepon, digit saja, maks 15 digit |
 | `jenisKelamin` | ✅ | `Laki-Laki` atau `Perempuan` |
-| `tempatLahir` | ✅ | Kota tempat lahir |
+| `tempatLahir` | ✅ | Kota tempat lahir, maks 75 karakter |
 | `tanggalLahir` | ✅ | Format `YYYY-MM-DD` |
-| `alamat` | ✅ | Alamat lengkap |
+| `alamat` | ✅ | Alamat lengkap, maks 1000 karakter |
 | `foto` | ✅ | File gambar (lihat [Ketentuan Foto](#ketentuan-foto)) |
-| `statusKepegawaian` | ✅ | Contoh: `PNS`, `Honorer` |
+| `statusKepegawaian` | ✅ | Contoh: `PNS`, `Honorer` — maks 35 karakter |
 | `tanggalMasuk` | ✅ | Format `YYYY-MM-DD` |
-| `jabatan` | ✅ | Jabatan guru |
-| `pendidikanTerakhir` | ✅ | Contoh: `S1`, `S2` |
-| `jurusan` | ✅ | Jurusan pendidikan |
-| `universitas` | ✅ | Nama universitas |
-| `tahunLulus` | ✅ | Tahun lulus |
-| `agama` | ❌ | Agama |
-| `statusPernikahan` | ❌ | Status pernikahan |
-| `nomorSKPengangkatan` | ❌ | Nomor SK (angka) |
-| `nomorSertifikasi` | ❌ | Nomor sertifikasi (angka) |
-| `pelatihan` | ❌ | Info pelatihan |
+| `jabatan` | ✅ | Jabatan guru, maks 25 karakter |
+| `pendidikanTerakhir` | ✅ | Contoh: `S1`, `S2` — maks 50 karakter |
+| `jurusan` | ✅ | Jurusan pendidikan, maks 75 karakter |
+| `universitas` | ✅ | Nama universitas, maks 100 karakter |
+| `tahunLulus` | ✅ | Tahun lulus, maks 7 karakter |
+| `agama` | ❌ | `Islam`, `Budha`, `Kristen Protestan`, `Katolik`, atau `Hindu` |
+| `statusPernikahan` | ❌ | `Menikah`, `Lajang`, atau `Single` |
+| `nomorSKPengangkatan` | ❌ | Nomor SK, digit saja, maks 50 digit |
+| `nomorSertifikasi` | ❌ | Nomor sertifikasi, digit saja, maks 35 digit |
+| `pelatihan` | ❌ | Info pelatihan, maks 75 karakter |
+
+Semua batas = lebar kolom database. Input yang melebihinya dibalas **422** dengan
+pesan per field (dulu lolos validasi lalu ditolak MySQL → 500). Pada `POST /guru/update`,
+`nik`/`nip` milik guru **lain** (termasuk yang sudah dihapus) juga dibalas 422.
 
 ### POST /guru/update (update guru)
 

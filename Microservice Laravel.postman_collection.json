@@ -2784,7 +2784,7 @@
                     }
                   ]
                 },
-                "description": "Ambil daftar siswa yang **aktif** terdaftar di kelas tertentu (tidak termasuk yang sudah dipindah).\n\n**Akses:** Semua role.\n\nGanti `1` di URL dengan ID kelas. Filter `tahun_ajaran` dan `semester` opsional."
+                "description": "Ambil daftar siswa yang **aktif** terdaftar di kelas tertentu (tidak termasuk yang sudah dipindah).\n\n**Akses:** SuperAdmin, Admin, Adm. Sekolah, Guru, Siswa — karyawan biasa **403** (data siswa; gate sama dengan siswa/all).\n\nGanti `1` di URL dengan ID kelas. Filter `tahun_ajaran` dan `semester` opsional."
               },
               "response": []
             },
@@ -2823,7 +2823,7 @@
                     }
                   ]
                 },
-                "description": "Ambil kelas **aktif** seorang siswa per semester.\n\n**Akses:** Semua role.\n\nGanti `1` di URL dengan ID siswa. Filter `tahun_ajaran` dan `semester` opsional."
+                "description": "Ambil kelas **aktif** seorang siswa per semester.\n\n**Akses:** SuperAdmin, Admin, Adm. Sekolah, Guru, Siswa — karyawan biasa **403** (data siswa; gate sama dengan siswa/all).\n\nGanti `1` di URL dengan ID siswa. Filter `tahun_ajaran` dan `semester` opsional."
               },
               "response": []
             },
@@ -3477,7 +3477,7 @@
                     "jadwal"
                   ]
                 },
-                "description": "Buat jadwal pelajaran baru.\n\nField:\n- pengampu_mapel_id (wajib): ID dari POST /akademik/pengampu\n- hari (wajib): Senin/Selasa/Rabu/Kamis/Jumat\n- jam_mulai_id (wajib): ID jam mulai (dari GET /akademik/jam)\n- jam_selesai_id (wajib): ID jam selesai, ke-nya harus lebih besar dari jam_mulai_id\n- ruangan (opsional): nama ruangan/lab, maks 50 karakter\n- catatan (opsional): catatan tambahan, maks 500 karakter\n\nValidasi bentrok otomatis:\n- Kelas tidak bisa punya 2 mapel pada hari + jam yang overlap\n- Guru tidak bisa mengajar di 2 tempat pada hari + jam yang overlap",
+                "description": "Buat jadwal pelajaran baru.\n\nField:\n- pengampu_mapel_id (wajib): ID dari POST /akademik/pengampu\n- hari (wajib): Senin/Selasa/Rabu/Kamis/Jumat\n- jam_mulai_id (wajib): ID jam mulai (dari GET /akademik/jam)\n- jam_selesai_id (wajib): ID jam selesai (inklusif), ke-nya >= jam_mulai_id — sama = 1 JP (BK/Mulok), lebih kecil -> 422\n- ruangan (opsional): nama ruangan/lab, maks 50 karakter\n- catatan (opsional): catatan tambahan, maks 500 karakter\n\nValidasi bentrok otomatis:\n- Kelas tidak bisa punya 2 mapel pada hari + jam yang overlap\n- Guru tidak bisa mengajar di 2 tempat pada hari + jam yang overlap",
                 "body": {
                   "mode": "raw",
                   "raw": "{\n  \"pengampu_mapel_id\": 1,\n  \"hari\": \"Senin\",\n  \"jam_mulai_id\": 1,\n  \"jam_selesai_id\": 2,\n  \"ruangan\": \"Ruang 101\",\n  \"catatan\": \"Bawa buku paket\"\n}",

@@ -17,6 +17,9 @@ class SiswaController extends Controller
 {
     use ApiResponser;
 
+    // Harus sama persis dengan enum di migrasi create_siswas_table.
+    private const AGAMA = 'Islam,Budha,Kristen Protestan,Katolik,Hindu';
+
     public function index(Request $request)
     {
         try {
@@ -204,16 +207,19 @@ class SiswaController extends Controller
             $validate = Validator::make($request->all(), [
                 // Unik di level DB — tanpa aturan unique di sini duplikatnya
                 // meledak jadi 500 dari driver, bukan 422 yang bisa ditampilkan.
-                'email'        => ['required', 'email', \Illuminate\Validation\Rule::unique('siswas', 'email')->whereNull('deleted_at')],
-                'nisn'         => 'required|numeric|unique:siswas,nisn',
-                'namaLengkap'  => 'required',
-                'telephone'    => 'required|numeric',
+                // Setiap batas = lebar kolomnya. Tanpa itu input kepanjangan lolos validasi
+                // lalu MySQL menolaknya ("Data too long") -> 500, bukan 422. Nomor memakai
+                // digits_between: `numeric|max:N` membatasi NILAI angka, bukan jumlah digit.
+                'email'        => ['required', 'email', 'max:50', \Illuminate\Validation\Rule::unique('siswas', 'email')->whereNull('deleted_at')],
+                'nisn'         => 'required|digits_between:1,16|unique:siswas,nisn',
+                'namaLengkap'  => 'required|string|max:75',
+                'telephone'    => 'required|digits_between:1,15',
                 'jenisKelamin' => 'required|in:Laki-Laki,Perempuan',
-                'tempatLahir'  => 'required',
+                'tempatLahir'  => 'required|string|max:75',
                 'tanggalLahir' => 'required|date',
-                'agama'        => 'sometimes',
+                'agama'        => 'sometimes|nullable|in:' . self::AGAMA,
                 'tanggalMasuk' => 'required|date',
-                'alamat'       => 'required',
+                'alamat'       => 'required|string|max:1000',
                 'foto'         => [
                     'required', 'file', 'image',
                     'mimes:jpeg,png,jpg', 'max:2048', 'bail',
@@ -225,15 +231,15 @@ class SiswaController extends Controller
                     // yang hanya membaca header, jadi penolakan terjadi SEBELUM decode.
                     'dimensions:min_width=360,min_height=480,max_width=6000,max_height=6000',
                 ],
-                'namaAyah'     => 'sometimes',
-                'namaIbu'      => 'required',
-                'pekerjaanAyah'=> 'sometimes',
-                'pekerjaanIbu' => 'sometimes',
-                'noTelpAyah'   => 'sometimes|numeric',
-                'noTelpIbu'    => 'sometimes|numeric',
-                'namaWali'     => 'sometimes',
-                'hubunganWali' => 'sometimes',
-                'noTelpWali'   => 'sometimes|numeric',
+                'namaAyah'     => 'sometimes|nullable|string|max:75',
+                'namaIbu'      => 'required|string|max:75',
+                'pekerjaanAyah'=> 'sometimes|nullable|string|max:75',
+                'pekerjaanIbu' => 'sometimes|nullable|string|max:75',
+                'noTelpAyah'   => 'sometimes|nullable|digits_between:1,15',
+                'noTelpIbu'    => 'sometimes|nullable|digits_between:1,15',
+                'namaWali'     => 'sometimes|nullable|string|max:75',
+                'hubunganWali' => 'sometimes|nullable|string|max:75',
+                'noTelpWali'   => 'sometimes|nullable|digits_between:1,15',
             ]);
 
             if ($validate->fails()) {
@@ -337,31 +343,33 @@ class SiswaController extends Controller
         try {
             $validate = Validator::make($request->all(), [
                 'idSiswa'      => 'required|exists:siswas,id',
-                'nisn'         => 'sometimes|numeric',
-                'namaLengkap'  => 'sometimes',
-                'telephone'    => 'sometimes|numeric',
+                // Unik terhadap siswa LAIN (termasuk yang terhapus — index DB mencakupnya).
+                // Dulu tanpa cek ini, NISN milik siswa lain lolos lalu jadi 500 duplicate key.
+                'nisn'         => ['sometimes', 'nullable', 'digits_between:1,16', \Illuminate\Validation\Rule::unique('siswas', 'nisn')->ignore($request->idSiswa)],
+                'namaLengkap'  => 'sometimes|nullable|string|max:75',
+                'telephone'    => 'sometimes|nullable|digits_between:1,15',
                 'jenisKelamin' => 'sometimes|in:Laki-Laki,Perempuan',
                 'status'       => 'sometimes|in:Aktif,Lulus,Berhenti,Pindah',
                 'statusDate'   => 'sometimes|date',
-                'tempatLahir'  => 'sometimes',
+                'tempatLahir'  => 'sometimes|nullable|string|max:75',
                 'tanggalLahir' => 'sometimes|date',
-                'agama'        => 'sometimes',
+                'agama'        => 'sometimes|nullable|in:' . self::AGAMA,
                 'tanggalMasuk' => 'sometimes|date',
-                'alamat'       => 'sometimes',
+                'alamat'       => 'sometimes|nullable|string|max:1000',
                 'foto'         => [
                     'sometimes', 'file', 'image',
                     'mimes:jpeg,png,jpg', 'max:2048', 'bail',
                     'dimensions:min_width=360,min_height=480,max_width=6000,max_height=6000',
                 ],
-                'namaAyah'     => 'sometimes',
-                'namaIbu'      => 'sometimes',
-                'pekerjaanAyah'=> 'sometimes',
-                'pekerjaanIbu' => 'sometimes',
-                'noTelpAyah'   => 'sometimes|numeric',
-                'noTelpIbu'    => 'sometimes|numeric',
-                'namaWali'     => 'sometimes',
-                'hubunganWali' => 'sometimes',
-                'noTelpWali'   => 'sometimes|numeric',
+                'namaAyah'     => 'sometimes|nullable|string|max:75',
+                'namaIbu'      => 'sometimes|nullable|string|max:75',
+                'pekerjaanAyah'=> 'sometimes|nullable|string|max:75',
+                'pekerjaanIbu' => 'sometimes|nullable|string|max:75',
+                'noTelpAyah'   => 'sometimes|nullable|digits_between:1,15',
+                'noTelpIbu'    => 'sometimes|nullable|digits_between:1,15',
+                'namaWali'     => 'sometimes|nullable|string|max:75',
+                'hubunganWali' => 'sometimes|nullable|string|max:75',
+                'noTelpWali'   => 'sometimes|nullable|digits_between:1,15',
             ]);
 
             if ($validate->fails()) {

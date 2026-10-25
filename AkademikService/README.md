@@ -58,12 +58,12 @@ Base URL: `https://gateway.test/api`
 | Method | Endpoint | Role | Keterangan |
 |--------|----------|------|------------|
 | POST | `/akademik/kelas/assign` | SuperAdmin, Admin | Daftarkan siswa ke kelas |
-| PATCH | `/akademik/kelas/assign/{id}` | SuperAdmin, Admin | Pindah kelas siswa (dalam semester yang sama) |
+| PATCH | `/akademik/kelas/assign/{id}` | SuperAdmin, Admin | Pindah kelas siswa (dalam semester yang sama) — record yang **sama** diperbarui (`kelas_id` diganti), bukan record baru |
 | DELETE | `/akademik/kelas/assign/{id}` | SuperAdmin, Admin | Keluarkan siswa dari kelas (soft delete) |
-| GET | `/akademik/kelas/{id}/siswa` | Semua | List siswa aktif dalam kelas |
-| GET | `/akademik/siswa/{id}/kelas` | Semua | Kelas aktif siswa per semester |
+| GET | `/akademik/kelas/{id}/siswa` | SuperAdmin, Admin, Guru, Siswa (karyawan biasa **403**) | List siswa aktif dalam kelas |
+| GET | `/akademik/siswa/{id}/kelas` | SuperAdmin, Admin, Guru, Siswa (karyawan biasa **403**) | Kelas aktif siswa per semester |
 | GET | `/akademik/siswa/belum-terdaftar` | SuperAdmin, Admin | Siswa yang belum masuk kelas manapun |
-| GET | `/akademik/kelas/{id}/siswa/riwayat` | SuperAdmin, Admin, Adm. Sekolah | Semua siswa pernah di kelas (termasuk yang dipindah) |
+| GET | `/akademik/kelas/{id}/siswa/riwayat` | SuperAdmin, Admin, Adm. Sekolah | Siswa yang pernah di kelas, termasuk yang **dikeluarkan**. Siswa yang **dipindah** tidak muncul lagi di kelas lamanya (record-nya ikut pindah) |
 | GET | `/akademik/siswa/{id}/kelas/riwayat` | SuperAdmin, Admin, Adm. Sekolah | Semua kelas pernah diikuti siswa |
 
 ### Pengampu Mapel
@@ -224,10 +224,18 @@ Pemetaan slot (`ke`) → jam dinding. Bisa berbeda **per periode** (Ramadan) dan
 | POST | `/akademik/nilai` | SuperAdmin, Admin, Guru | Tambah nilai siswa |
 | PATCH | `/akademik/nilai/{id}` | SuperAdmin, Admin, Guru | Update nilai siswa |
 | DELETE | `/akademik/nilai/{id}` | SuperAdmin, Admin, Guru | Hapus record nilai |
-| GET | `/akademik/nilai/pengampu/{id}` | SuperAdmin, Admin, Adm. Sekolah, Guru **pengampunya** | Nilai seluruh siswa untuk satu pengampu mapel (guru lain → 403) |
-| GET | `/akademik/nilai/kelas/{id}` | SuperAdmin, Admin, Adm. Sekolah, Guru **wali** | Semua nilai dalam satu kelas (guru non-wali → 403) |
+| GET | `/akademik/nilai/pengampu/{id}` | SuperAdmin, Admin, Adm. Sekolah, Guru **pengampunya** | Nilai siswa **anggota aktif** kelas pengampu itu (guru lain → 403) |
+| GET | `/akademik/nilai/kelas/{id}` | SuperAdmin, Admin, Adm. Sekolah, Guru **wali** | Nilai siswa **anggota aktif** kelas itu (guru non-wali → 403) |
 | GET | `/akademik/nilai/siswa/{id}` | SuperAdmin, Admin, Adm. Sekolah, Guru | Semua nilai satu siswa |
 | GET | `/akademik/nilai/saya` | Siswa | Nilai diri sendiri (khusus role Siswa) |
+
+> **Anggota aktif.** Pindah kelas memperbarui record `siswa_kelas` yang sama, sedang
+> nilainya tetap menunjuk pengampu kelas lama. Karena itu tampilan berbasis **kelas**
+> (`nilai/pengampu`, `nilai/kelas`, `ranking/kelas`) hanya memuat siswa yang **saat ini**
+> tercatat di kelas itu dan belum dikeluarkan — dulu siswa yang sudah pindah tetap
+> tampil di Daftar Nilai guru kelas lama dan ikut diperingkat ("2 dari 3" untuk kelas
+> berisi 1 siswa). Nilainya **tidak dihapus**: tetap muncul di `nilai/siswa`, `nilai/saya`,
+> dan raport siswa tersebut.
 
 ### Raport & Ranking
 
@@ -236,7 +244,7 @@ Pemetaan slot (`ke`) → jam dinding. Bisa berbeda **per periode** (Ramadan) dan
 | GET | `/akademik/raport/siswa/{id}` | SuperAdmin, Admin, Adm. Sekolah, Guru | Raport satu siswa (semua mapel) |
 | GET | `/akademik/raport/kelas/{id}` | SuperAdmin, Admin, Adm. Sekolah, Guru **wali** | Raport seluruh siswa dalam kelas (guru non-wali → 403) |
 | GET | `/akademik/raport/saya` | Siswa | Raport diri sendiri (khusus role Siswa) |
-| GET | `/akademik/nilai/ranking/kelas/{id}` | SuperAdmin, Admin, Adm. Sekolah, Guru **wali** | Ranking siswa dalam kelas (guru non-wali → 403) |
+| GET | `/akademik/nilai/ranking/kelas/{id}` | SuperAdmin, Admin, Adm. Sekolah, Guru **wali** | Ranking **anggota aktif** kelas (guru non-wali → 403) |
 | GET | `/akademik/nilai/ranking/saya` | Siswa | Posisi ranking diri sendiri (khusus role Siswa) |
 | GET | `/akademik/nilai/ranking/angkatan` | SuperAdmin, Admin, Administrator Sekolah | Peringkat **se-angkatan** — lihat di bawah |
 | GET | `/akademik/nilai/ranking/angkatan/export` | SuperAdmin, Admin, Administrator Sekolah | Unduh laporan yang sama sebagai **CSV** atau **PDF** |
@@ -410,7 +418,7 @@ Query params (opsional, default ke semester aktif): `tahun_ajaran`, `semester`
 | `pengampu_mapel_id` | ✅ | ID dari POST /akademik/pengampu |
 | `hari` | ✅ | `Senin` / `Selasa` / `Rabu` / `Kamis` / `Jumat` |
 | `jam_mulai_id` | ✅ | ID jam mulai (dari GET /akademik/jam) |
-| `jam_selesai_id` | ✅ | ID jam selesai, harus ke-nya lebih besar dari `jam_mulai_id` |
+| `jam_selesai_id` | ✅ | ID jam selesai (inklusif), ke-nya **≥** `jam_mulai_id`. Sama = 1 JP (mis. BK/Mulok); lebih kecil → 422 |
 | `ruangan` | ❌ | Nama ruangan/lab (maks 50 karakter) |
 | `catatan` | ❌ | Catatan tambahan (maks 500 karakter) |
 
@@ -520,7 +528,7 @@ Data akademik dirancang agar tidak ada yang hilang saat siswa naik kelas/semeste
 | Skenario | Mekanisme | Akses historis |
 |----------|-----------|----------------|
 | Siswa naik semester/kelas | Record baru dibuat, record lama tetap | `/akademik/siswa/{id}/kelas/riwayat` |
-| Siswa pindah kelas dalam semester | Record lama di-soft-delete, record baru dibuat | `/akademik/siswa/{id}/kelas/riwayat` |
+| Siswa pindah kelas dalam semester | Record yang **sama** di-update in-place (`kelas_id` diganti) — kelas lama **tidak** menyimpan jejaknya; nilai di kelas lama tetap milik siswa (lihat *Anggota aktif*) | `/akademik/siswa/{id}/kelas/riwayat` (hanya kelas terkini) |
 | Guru berganti mapel/kelas | Record di-update in-place (guru_id diganti) | `/akademik/guru/{id}/mapel/riwayat` |
 | Pengampu mapel dihapus | Soft delete pengampu + semua jadwal terkait ikut soft-delete | `/akademik/jadwal/pengampu/{id}/riwayat` |
 

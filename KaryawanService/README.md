@@ -68,16 +68,19 @@ Saat `POST /karyawan`, Gateway otomatis membuat akun user role `Karyawan` (passw
 
 | Field | Wajib | Keterangan |
 |-------|-------|------------|
-| `email` | ✅ | Email unik (penghubung ke akun user) |
+| `email` | ✅ | Email unik (penghubung ke akun user), maks 50 karakter |
 | `nip` | ✅ | Nomor induk pegawai, unik (maks 20 karakter) |
-| `namaLengkap` | ✅ | Nama lengkap |
-| `jabatan` | ✅ | Mis. "Staf TU", "Keamanan", "Kebersihan" |
+| `namaLengkap` | ✅ | Nama lengkap, maks 75 karakter |
+| `jabatan` | ✅ | Mis. "Staf TU", "Keamanan", "Kebersihan" — maks 50 karakter |
 | `isAdminSekolah` | ❌ | `true` = staf **Administrator Sekolah** (Tata Usaha) yang berhak manajemen akademik. Default `false`. **Hanya SuperAdmin/Admin yang boleh mengirim field ini** — Gateway membuangnya dari pemanggil lain agar tidak terjadi eskalasi hak |
-| `statusKepegawaian` | ❌ | PNS / Honorer / dll. |
+| `statusKepegawaian` | ❌ | PNS / Honorer / dll. — maks 35 karakter |
 | `jenisKelamin` | ❌ | `Laki-Laki` / `Perempuan` |
-| `noTelp` | ❌ | Nomor telepon |
-| `alamat` | ❌ | Alamat |
+| `noTelp` | ❌ | Nomor telepon, digit saja, maks 15 digit |
+| `alamat` | ❌ | Alamat, maks 1000 karakter |
 | `foto` | ❌ | JPEG/PNG/JPG maks 2 MB, min 360×480 px |
+
+Batas = lebar kolom database; melebihinya dibalas **422** per field (dulu 500). Pada
+`POST /karyawan/update`, `nip` milik karyawan **lain** (termasuk yang dihapus) juga 422.
 
 **Response:** `idKaryawan`, `namaLengkap`, `nip`, `email`, `jabatan`, `isAdminSekolah` (boolean), `statusKepegawaian`, `jenisKelamin`, `noTelp`, `alamat`, `foto` (data-URI base64), `kartuStatus`.
 

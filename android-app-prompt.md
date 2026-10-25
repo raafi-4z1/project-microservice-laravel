@@ -325,6 +325,13 @@ untuk keluar dari keadaan itu.
 - `GET /guru/all` (list tanpa foto), `GET /guru?idGuru={id}` (detail + foto)
 - `POST /guru` multipart (data + file foto), `POST /guru/update` (idGuru + field berubah,
   foto opsional), `DELETE /guru/{id}`
+- **Batas panjang field = lebar kolom** (berlaku juga di Siswa & Karyawan — pakai sebagai
+  `maxLength` di form): NIK ≤ 16 digit, **NIP ≤ 20 digit (NIP PNS 18 diterima)**, NISN ≤ 16
+  digit, telepon ≤ 15 digit, email ≤ 50, nama/tempat lahir/nama orang tua ≤ 75, jabatan
+  guru ≤ 25 (karyawan ≤ 50), alamat ≤ 1000. Nomor = digit saja. Melebihi → **422** dengan
+  pesan per field (sebelum 2026-10-25 → 500). `agama` harus salah satu: Islam, Budha,
+  Kristen Protestan, Katolik, Hindu. Detail per field: README GuruService/SiswaService/
+  KaryawanService.
 - Foto upload: JPEG/PNG/JPG maks 2 MB, **360×480 s/d 6000×6000 px**.
   **WAJIB perkecil sebelum unggah.** Batas atas 6000 px itu nyata terlewati oleh
   HP kelas atas: iPhone 48 MP = 8064×6048, sebagian Android jauh di atas itu.
@@ -434,7 +441,8 @@ untuk keluar dari keadaan itu.
 - **Pembagian kelas**: `POST /akademik/kelas/assign` (siswa_id, kelas_id, tahun_ajaran,
   semester), `PATCH /akademik/kelas/assign/{id}` (kelas_id tujuan),
   `DELETE /akademik/kelas/assign/{id}`,
-  `GET /akademik/kelas/{id}/siswa`, `GET /akademik/siswa/{id}/kelas`,
+  `GET /akademik/kelas/{id}/siswa`, `GET /akademik/siswa/{id}/kelas` (keduanya
+  pengelola/Guru/Siswa saja — karyawan biasa **403**, sama dengan `siswa/all`),
   `GET /akademik/siswa/belum-terdaftar`, plus varian `/riwayat` (SuperAdmin/Admin/Adm. Sekolah; menerima `page` & `per_page` opsional — tanpa keduanya balasannya array datar seperti biasa, dengan salah satunya berubah jadi envelope paginasi seperti `/guru/all`, default `per_page`=25, maks 200).
   Respons: `idSiswaKelas`, `siswaId`, `kelasId`, `tahunAjaran`, `semester`
   (+`deletedAt` di varian riwayat).
@@ -492,7 +500,9 @@ untuk keluar dari keadaan itu.
     efektif tanggal itu; `pukul` di respons absensi pelajaran sudah ter-resolve.
 - **Jadwal**: `POST /akademik/jadwal` (pengampu_mapel_id, hari Senin–Jumat,
   jam_mulai_id, jam_selesai_id, ruangan?, catatan? — server menolak 409 jika
-  bentrok kelas/guru), `PATCH|DELETE /akademik/jadwal/{id}`,
+  bentrok kelas/guru). Jam selesai **inklusif**: `jam_selesai` = `jam_mulai` sah
+  (1 JP, mis. BK/Mulok); hanya jam selesai *sebelum* jam mulai yang 422.
+  `PATCH|DELETE /akademik/jadwal/{id}`,
   `GET /akademik/jadwal/kelas/{id}`, `/jadwal/guru/{id}`, `/jadwal/siswa/{id}`,
   `/jadwal/pengampu/{id}`, plus varian `/riwayat` (SuperAdmin/Admin).
   Respons: `idJadwal`, `pengampuMapelId`, `guruId`, `mapelId`, `kelasId`,
@@ -514,7 +524,10 @@ untuk keluar dari keadaan itu.
   **nilai_harian_1..nilai_harian_5**?, nilai_uts?, nilai_uas? — masing-masing 0–100;
   nilai_akhir dihitung otomatis server), `PATCH|DELETE /akademik/nilai/{id}`,
   `GET /akademik/nilai/pengampu/{id}`, `/nilai/kelas/{id}`, `/nilai/siswa/{id}`,
-  `/nilai/saya` (khusus Siswa).
+  `/nilai/saya` (khusus Siswa). `nilai/pengampu`, `nilai/kelas`, dan `ranking/kelas`
+  hanya memuat **anggota aktif** kelas itu — siswa yang sudah pindah/dikeluarkan tidak
+  lagi muncul di Daftar Nilai & ranking kelas lamanya, tapi nilainya tetap ada di
+  `nilai/siswa`, `nilai/saya`, dan raport siswa itu. Tak perlu penyaringan di app.
   **Akses baca nilai: SuperAdmin, Admin, Administrator Sekolah, Guru (sesuai
   lingkup wali/pengampu). Karyawan biasa → 403** — sembunyikan seluruh modul Nilai
   untuk akun itu.

@@ -5,13 +5,16 @@ use Illuminate\Support\Facades\Route;
 
 Route::middleware(['auth:api', 'force.pwd', 'batasi.acara'])->prefix(config('gateway.akademik_prefix'))->group(function () {
 
-    // Pembagian Kelas — Write: SuperAdmin, Admin, Administrator Sekolah | Read: semua role
+    // Pembagian Kelas — Write: SuperAdmin, Admin, Administrator Sekolah | Read: pengelola, Guru, Siswa
     Route::post('kelas/assign', [AkademikController::class, 'assignSiswa'])->middleware('check.role:SuperAdmin,Admin,AdminSekolah');
     Route::patch('kelas/assign/{id}', [AkademikController::class, 'pindahKelas'])->middleware('check.role:SuperAdmin,Admin,AdminSekolah');
     Route::delete('kelas/assign/{id}', [AkademikController::class, 'removeSiswa'])->middleware('check.role:SuperAdmin,Admin,AdminSekolah');
-    Route::get('kelas/{kelas_id}/siswa', [AkademikController::class, 'getSiswaByKelas']);
+    // Roster & riwayat kelas siswa = data siswa: gate-nya SAMA dengan siswa/all. Dulu
+    // terbuka untuk semua role, sehingga karyawan biasa (satpam, kebersihan) bisa
+    // membaca nama siswa per kelas yang sengaja ditutup di siswa/all & siswa/nama.
+    Route::get('kelas/{kelas_id}/siswa', [AkademikController::class, 'getSiswaByKelas'])->middleware('check.role:SuperAdmin,Admin,AdminSekolah,Guru,Siswa');
     Route::get('siswa/belum-terdaftar', [AkademikController::class, 'getSiswaBelumTerdaftar'])->middleware('check.role:SuperAdmin,Admin,AdminSekolah');
-    Route::get('siswa/{siswa_id}/kelas', [AkademikController::class, 'getKelasBySiswa']);
+    Route::get('siswa/{siswa_id}/kelas', [AkademikController::class, 'getKelasBySiswa'])->middleware('check.role:SuperAdmin,Admin,AdminSekolah,Guru,Siswa');
     // Riwayat: SuperAdmin, Admin, Administrator Sekolah (data sensitif pencatatan sekolah)
     Route::get('kelas/{kelas_id}/siswa/riwayat', [AkademikController::class, 'getRiwayatKelas'])->middleware('check.role:SuperAdmin,Admin,AdminSekolah');
     Route::get('siswa/{siswa_id}/kelas/riwayat', [AkademikController::class, 'getRiwayatSiswa'])->middleware('check.role:SuperAdmin,Admin,AdminSekolah');

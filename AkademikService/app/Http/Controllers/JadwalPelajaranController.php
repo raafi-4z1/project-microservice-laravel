@@ -52,8 +52,10 @@ class JadwalPelajaranController extends Controller
             if (!$jamSelesai) {
                 return $this->response("Jam selesai dengan id:{$request->jam_selesai_id} tidak ditemukan.", Response::HTTP_NOT_FOUND);
             }
-            if ($jamMulai->ke >= $jamSelesai->ke) {
-                return $this->response("Jam selesai (ke-{$jamSelesai->ke}) harus lebih besar dari jam mulai (ke-{$jamMulai->ke}).", Response::HTTP_UNPROCESSABLE_ENTITY);
+            // Jam selesai INKLUSIF (07:00–09:15 = ke-1 s.d. ke-3), jadi ke-1 s.d. ke-1 = 1 JP
+            // yang sah (BK, Mulok). Cek bentrok di bawah juga inklusif (<= / >=).
+            if ($jamMulai->ke > $jamSelesai->ke) {
+                return $this->response("Jam selesai (ke-{$jamSelesai->ke}) tidak boleh sebelum jam mulai (ke-{$jamMulai->ke}).", Response::HTTP_UNPROCESSABLE_ENTITY);
             }
 
             if ($this->hasKelasConflict($pengampu->kelas_id, $pengampu->tahun_ajaran, $pengampu->semester, $request->hari, $jamMulai->ke, $jamSelesai->ke)) {
@@ -147,8 +149,8 @@ class JadwalPelajaranController extends Controller
                 if (!$jamSelesai) {
                     return $this->response("Jam selesai dengan id:{$selesaiId} tidak ditemukan.", Response::HTTP_NOT_FOUND);
                 }
-                if ($jamMulai->ke >= $jamSelesai->ke) {
-                    return $this->response("Jam selesai (ke-{$jamSelesai->ke}) harus lebih besar dari jam mulai (ke-{$jamMulai->ke}).", Response::HTTP_UNPROCESSABLE_ENTITY);
+                if ($jamMulai->ke > $jamSelesai->ke) {   // sama = 1 JP, sah (lihat store)
+                    return $this->response("Jam selesai (ke-{$jamSelesai->ke}) tidak boleh sebelum jam mulai (ke-{$jamMulai->ke}).", Response::HTTP_UNPROCESSABLE_ENTITY);
                 }
 
                 $pengampu = PengampuMapel::find($record->pengampu_mapel_id);
