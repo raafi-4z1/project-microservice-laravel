@@ -15,6 +15,23 @@ class RuangKelasController extends Controller
     use ApiResponser;
     private array $rombels = [1 => 'X', 2 => 'XI', 3 => 'XII'];
 
+    /**
+     * Tolak 409 bila sudah ada kelas AKTIF bernama sama. nama_kelas tersusun dari
+     * tingkat + jurusan + nomor, jadi ini sekaligus unik (tingkat, jurusan, noKelas).
+     * Dulu kombinasi ganda diterima -> dua "X MIPA 99" aktif, dropdown kelas ambigu.
+     * Kelas yang sudah dihapus tidak dihitung: namanya boleh dipakai lagi.
+     */
+    private function tolakKelasGanda(string $namaKelas, ?int $kecualiId = null)
+    {
+        $ada = RuangKelas::where('nama_kelas', $namaKelas)
+            ->when($kecualiId, fn ($q) => $q->whereKeyNot($kecualiId))
+            ->exists();
+
+        return $ada
+            ? $this->response("Kelas {$namaKelas} sudah ada.", Response::HTTP_CONFLICT)
+            : null;
+    }
+
     public function index(Request $request)
     {
         try {
@@ -161,7 +178,9 @@ class RuangKelasController extends Controller
             }
 
             $validate = Validator::make($request->all(), [
-                'noKelas'    => 'required|numeric|min:1',
+                // integer (bukan numeric): "1.5" dulu lolos jadi "X MIPA 1.5". max 99: nama_kelas
+                // hanya 25 karakter, angka panjang dulu jatuh ke MySQL -> 500.
+                'noKelas'    => 'required|integer|min:1|max:99',
                 'tingkat'    => 'required|in:1,2,3',
                 'jurusan'    => 'required|in:MIPA,IPS',
                 'limitSiswa' => 'required|numeric|min:1|max:62',
@@ -180,7 +199,11 @@ class RuangKelasController extends Controller
 
             $namaKelas = $this->rombels[(int) $request->tingkat]
                 . ' ' . $request->jurusan
-                . ' ' . $request->noKelas;
+                . ' ' . (int) $request->noKelas;
+
+            if ($tolak = $this->tolakKelasGanda($namaKelas)) {
+                return $tolak;
+            }
 
             $ruangKelas = RuangKelas::create([
                 'nama_kelas'  => $namaKelas,
@@ -210,7 +233,7 @@ class RuangKelasController extends Controller
             $validate = Validator::make($request->all(), [
                 'idKelas'    => 'required',
                 'namaKelas'  => 'sometimes|string|max:25',
-                'noKelas'    => 'sometimes|numeric|min:1',
+                'noKelas'    => 'sometimes|integer|min:1|max:99',
                 'tingkat'    => 'sometimes|in:1,2,3',
                 'jurusan'    => 'sometimes|in:MIPA,IPS',
                 'limitSiswa' => 'sometimes|numeric|min:1|max:62',
@@ -257,7 +280,12 @@ class RuangKelasController extends Controller
             } elseif ($isTingkat || $isJurusan || $isNoKelas) {
                 $updateData['nama_kelas'] = $this->rombels[(int) ($isTingkat ? $request->tingkat : $ruangKelas->tingkat)]
                     . ' ' . ($isJurusan ? $request->jurusan : $ruangKelas->jurusan)
-                    . ' ' . ($isNoKelas ? $request->noKelas : Str::afterLast($ruangKelas->nama_kelas, ' '));
+                    . ' ' . ($isNoKelas ? (int) $request->noKelas : Str::afterLast($ruangKelas->nama_kelas, ' '));
+            }
+
+            if (isset($updateData['nama_kelas'])
+                && ($tolak = $this->tolakKelasGanda($updateData['nama_kelas'], $ruangKelas->id))) {
+                return $tolak;
             }
 
             if (empty($updateData)) {

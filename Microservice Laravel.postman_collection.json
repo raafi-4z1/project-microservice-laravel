@@ -1782,7 +1782,7 @@
                 }
               ]
             },
-            "description": "Daftar karyawan (paginasi). Foto tidak disertakan.\n\n**`per_page` maksimum 200**, minimum 1, harus numerik — di luar itu **422**, bukan diam-diam dipaksa ke batas. Untuk menemukan satu baris tertentu pakai `?search=` (atau `?role=` di `/users`), jangan `per_page` besar lalu menyaring di klien."
+            "description": "Daftar karyawan (paginasi). Foto tidak disertakan.\n\n**Akses:** SuperAdmin, Admin, Guru, Karyawan (termasuk Administrator Sekolah). Siswa **403** (sama dengan detail). Non-pengelola (Guru, karyawan biasa) menerima field publik saja — tanpa `kartuStatus`; `email` tetap ada.\n\n**`per_page` maksimum 200**, minimum 1, harus numerik — di luar itu **422**, bukan diam-diam dipaksa ke batas. Untuk menemukan satu baris tertentu pakai `?search=` (atau `?role=` di `/users`), jangan `per_page` besar lalu menyaring di klien."
           },
           "response": []
         },
@@ -2167,7 +2167,7 @@
                 }
               ]
             },
-            "description": "Hanya `idKaryawan` + `namaLengkap` — ringan, tanpa foto/PII, **tanpa batas halaman**.\n\n**Termasuk entitas yang sudah DIHAPUS** (`withTrashed`). Itu disengaja: endpoint akademik hanya menyimpan id, dan klien meresolusinya dari roster **aktif** — sehingga entitas yang sudah lulus/pindah/dihapus tampil sebagai `#<id>`. Endpoint ini yang menyelesaikannya.\n\nJuga menyelesaikan sekolah besar: `/all` dibatasi `per_page<=200`, jadi cache nama akan terpotong; endpoint ini tidak.\n\n`ids=` yang tak menyisakan angka valid membalas **kosong**, bukan seluruh tabel.\n\n**Akses:** semua role login\n\n⚠️ **Bukan pengganti `/all` untuk dropdown** — daftar ini memuat entitas non-aktif."
+            "description": "Hanya `idKaryawan` + `namaLengkap` — ringan, tanpa foto/PII, **tanpa batas halaman**.\n\n**Akses:** sama dengan `karyawan/all` — Siswa **403**.\n\n**Termasuk entitas yang sudah DIHAPUS** (`withTrashed`). Itu disengaja: endpoint akademik hanya menyimpan id, dan klien meresolusinya dari roster **aktif** — sehingga entitas yang sudah lulus/pindah/dihapus tampil sebagai `#<id>`. Endpoint ini yang menyelesaikannya.\n\nJuga menyelesaikan sekolah besar: `/all` dibatasi `per_page<=200`, jadi cache nama akan terpotong; endpoint ini tidak.\n\n`ids=` yang tak menyisakan angka valid membalas **kosong**, bukan seluruh tabel.\n\n**Akses:** semua role login\n\n⚠️ **Bukan pengganti `/all` untuk dropdown** — daftar ini memuat entitas non-aktif."
           },
           "response": []
         },

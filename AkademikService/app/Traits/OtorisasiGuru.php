@@ -79,7 +79,7 @@ trait OtorisasiGuru
         }
 
         return $this->response(
-            'Data sekelas hanya dapat dibuka oleh wali kelas. Untuk mata pelajaran yang Anda ampu, gunakan endpoint nilai per pengampu.',
+            'Data sekelas hanya dapat dibuka oleh wali kelas. Untuk mata pelajaran yang Anda ampu, buka nilainya lewat mata pelajaran tersebut.',
             Response::HTTP_FORBIDDEN
         );
     }

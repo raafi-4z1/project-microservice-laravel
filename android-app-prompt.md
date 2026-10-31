@@ -11,8 +11,9 @@ seluruh data diambil dari satu API Gateway.
   kiosk-friendly, plus struktur KMP-ready agar layer domain/data bisa dipakai
   ulang kelak.
 - **Target perangkat & versi:**
-  - `minSdk 24` (Android 7.0) — mencakup hampir semua HP guru/siswa yang masih
-    beredar; jangan lebih tinggi tanpa alasan kuat
+  - `minSdk 26` (Android 8.0) — dinaikkan dari 24 pada 2026-10-31: app memakai
+    `java.time` (Kalender, Jadwal, pemilih tanggal, Absensi) yang baru ada di API 26;
+    di Android 7.x crash (lint 78× `NewApi`). Jangan turunkan tanpa desugaring
   - `compileSdk` & `targetSdk` = versi stabil terbaru saat build (jangan tebak
     angkanya — pakai yang terpasang di SDK Manager lalu verifikasi lewat build)
   - **JDK 17**, Gradle Kotlin DSL + version catalog
@@ -104,9 +105,9 @@ sendiri. Komponen UI yang dipakai lebih dari satu feature diletakkan di
 ## Backend / API
 
 - Satu base URL Gateway. Untuk deployment ini backend ada di SERVER LAN, bukan PC
-  dev, jadi debug default = `https://192.168.12.179/api` per 2026-10-25 sore (HP fisik &
+  dev, jadi debug default = `https://192.168.12.173/api` per 2026-10-31 (HP fisik &
   emulator sama-sama menjangkaunya di LAN). **IP-nya dari DHCP dan sudah berpindah**
-  (`.185` → `.173` → `.162` → `.179` → `.173` → `.179`), jadi base URL WAJIB configurable via
+  (`.185` → `.173` → `.162` → `.179` → `.173` → `.179` → `.173`), jadi base URL WAJIB configurable via
   BuildConfig/setting — jangan dipatok. Sediakan opsi trust-all HANYA untuk build
   debug.
   **DUA masalah TLS terpisah — sering tertukar:**
@@ -333,6 +334,10 @@ untuk keluar dari keadaan itu.
   pesan per field (sebelum 2026-10-25 → 500). `agama` harus salah satu: Islam, Budha,
   Kristen Protestan, Katolik, Hindu. Detail per field: README GuruService/SiswaService/
   KaryawanService.
+  **Mapel & Kelas (2026-10-31):** `kode` mapel ≤ 50 & unik (huruf besar/kecil sama; kode
+  mapel yang sudah dihapus tetap terpakai) → 422 *"Kode mapel sudah dipakai data lain."*;
+  `namaPelajaran` ≤ 128, `keterangan` ≤ 255. Kelas: `noKelas` bilangan bulat 1–99; kelas
+  aktif bernama sama (tingkat+jurusan+nomor) → **409** *"Kelas X MIPA 1 sudah ada."*.
 - Foto upload: JPEG/PNG/JPG maks 2 MB, **360×480 s/d 6000×6000 px**.
   **WAJIB perkecil sebelum unggah.** Batas atas 6000 px itu nyata terlewati oleh
   HP kelas atas: iPhone 48 MP = 8064×6048, sebagian Android jauh di atas itu.
@@ -395,6 +400,9 @@ untuk keluar dari keadaan itu.
 - Field tambah (multipart): email, nip, namaLengkap, jabatan (wajib); opsional:
   statusKepegawaian, jenisKelamin (Laki-Laki|Perempuan), noTelp, alamat, foto.
 - **Respons list**: `idKaryawan`, `namaLengkap`, `nip`, `email`, `jabatan`, `statusKepegawaian`
+  (+ `isAdminSekolah`; + `kartuStatus` **hanya untuk pengelola** — Guru & karyawan biasa
+  menerima field publik saja sejak 2026-10-31). `GET /karyawan/all` & `/karyawan/nama`:
+  Siswa **403** (dulu terbuka) — perlakukan sebagai "tak berhak → kosong".
 - **Respons detail — bergantung role!** Hanya **pengelola** (SuperAdmin, Admin,
   **Administrator Sekolah**) menerima profil lengkap (tambah: `jenisKelamin`,
   `noTelp`, `alamat`, `kartuUid`, `kartuStatus`, `foto`). **Guru dan karyawan
@@ -452,7 +460,8 @@ untuk keluar dari keadaan itu.
   (+`deletedAt` di varian riwayat).
 - **Pengampu mapel**: `POST /akademik/pengampu` (guru_id, mapel_id, kelas_id,
   tahun_ajaran, semester), `PATCH /akademik/pengampu/{id}` (guru_id pengganti),
-  `DELETE /akademik/pengampu/{id}`,
+  `DELETE /akademik/pengampu/{id}` (masih punya nilai → **409** + `data.jumlahNilai`, dulu
+  202 dan nilainya yatim; untuk ganti pengajar pakai PATCH — nilai tetap),
   `GET /akademik/kelas/{id}/pengampu`, `GET /akademik/guru/{id}/mapel`,
   `GET /akademik/mapel/{id}/guru`, plus varian `/riwayat` (SuperAdmin/Admin/Adm. Sekolah; menerima `page` & `per_page` opsional — tanpa keduanya balasannya array datar seperti biasa, dengan salah satunya berubah jadi envelope paginasi seperti `/guru/all`, default `per_page`=25, maks 200).
   Respons: `idPengampuMapel`, `guruId`, `mapelId`, `kelasId`, `tahunAjaran`, `semester`.
@@ -578,6 +587,8 @@ untuk keluar dari keadaan itu.
     (parameter lain sama). Respons berupa **berkas**, bukan JSON —
     `Content-Disposition: attachment` dengan nama otomatis. Di Android: simpan
     lewat MediaStore/SAF, jangan di-parse sebagai JSON. Format lain → 422.
+    Sel CSV yang diawali `=`, `+`, `-`, `@` (atau tab/CR) diberi awalan `'` oleh server —
+    mencegah nama berisi rumus dijalankan Excel/Sheets (2026-10-31).
   - Respons raport siswa: `{ siswaId, tahunAjaran, semester, bobot: {bobotHarian,
     bobotUts, bobotUas}, nilai: [{idNilai, pengampuMapelId, guruId, mapelId,
     nilaiHarian, ulanganHarian, nilaiUts, nilaiUas, nilaiAkhir}], rataRata }`
@@ -615,6 +626,9 @@ dan rekap. **Waktu & ambang terlambat dihitung WIB (Asia/Jakarta) oleh server.**
   `/guru/kartu/*` (`idGuru`) dan `/karyawan/kartu/*` (`idKaryawan`).
   Respons terbitkan: `idSiswa`, `kartuUid` (opaque, prefix SIS-/GUR-/KAR-),
   `kartuStatus`, `kartuDiterbitkanAt`. Terbit-ulang menimpa UID lama.
+  **Detail** `guru?idGuru=`, `siswa?idSiswa=`, `karyawan?idKaryawan=` kini SERAGAM memakai
+  `kartuUid`/`kartuStatus`/`kartuDiterbitkanAt` (2026-10-31; guru & siswa dulu snake_case
+  `kartu_uid`/…). Body request scan tetap `kartu_uid` (request = snake_case).
 - `GET /kartu/qr?data=<kartuUid>` → **image/svg+xml** (BUKAN JSON) — untuk dicetak
   ke kartu fisik. Render SVG (mis. tampilkan via WebView/`AndroidSvg`/Coil-SVG).
 
@@ -648,6 +662,7 @@ perangkat terminal, di-set sekali saat setup kiosk). Body pakai snake_case.
 - `POST /absensi/pin/buka` (`{subjek_tipe, subjek_id, durasi_menit?}`) —
   **SuperAdmin/Admin** buka jendela (default 10 mnt, sekali pakai). Respons:
   `idPinWindow`, `subjekTipe`, `subjekId`, `berlakuSampai`, `durasiMenit`.
+  `durasi_menit` di luar **1–60** → **422** (2026-10-31; dulu dipangkas diam-diam ke 60).
 
 **6e. Izin keluar / pulang awal** — Bearer:
 - `POST /akademik/absensi/keluar`

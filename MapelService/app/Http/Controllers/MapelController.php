@@ -8,10 +8,23 @@ use Exception;
 use Illuminate\Http\Request;
 use Illuminate\Http\Response;
 use Illuminate\Support\Facades\Validator;
+use Illuminate\Validation\Rule;
 
 class MapelController extends Controller
 {
     use ApiResponser;
+
+    /**
+     * Kode disimpan huruf besar & tanpa spasi tepi. Dinormalisasi SEBELUM validasi supaya
+     * cek unik & panjang memakai nilai yang benar-benar disimpan ("mtk " = "MTK").
+     * Hanya string: null/array dibiarkan supaya ditolak validasi (422), bukan TypeError.
+     */
+    private function normalisasiKode(Request $request): void
+    {
+        if (is_string($request->kode)) {
+            $request->merge(['kode' => strtoupper(trim($request->kode))]);
+        }
+    }
 
     public function index(Request $request)
     {
@@ -139,10 +152,14 @@ class MapelController extends Controller
     public function store(Request $request)
     {
         try {
+            $this->normalisasiKode($request);
             $validate = Validator::make($request->all(), [
-                'kode'          => 'required|string',
-                'namaPelajaran' => 'required|string',
-                'keterangan'    => 'sometimes|string',
+                // Batas = lebar kolom; unik = indeks unik `mapels.kode` (berlaku juga untuk
+                // mapel yang sudah dihapus, karena barisnya tetap ada). Dulu tanpa ini
+                // kode ganda / terlalu panjang jatuh ke MySQL -> 500 (temuan app 2026-10-31).
+                'kode'          => 'required|string|max:50|unique:mapels,kode',
+                'namaPelajaran' => 'required|string|max:128',
+                'keterangan'    => 'sometimes|nullable|string|max:255',
             ]);
 
             if ($validate->fails()) {
@@ -172,11 +189,13 @@ class MapelController extends Controller
     public function update(Request $request)
     {
         try {
+            $this->normalisasiKode($request);
             $validate = Validator::make($request->all(), [
                 'idPelajaran'   => 'required|numeric',
-                'kode'          => 'sometimes|string',
-                'namaPelajaran' => 'sometimes|string',
-                'keterangan'    => 'sometimes|string',
+                'kode'          => ['sometimes', 'string', 'max:50',
+                                    Rule::unique('mapels', 'kode')->ignore($request->input('idPelajaran'))],
+                'namaPelajaran' => 'sometimes|string|max:128',
+                'keterangan'    => 'sometimes|nullable|string|max:255',
             ]);
 
             if ($validate->fails()) {

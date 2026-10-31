@@ -60,7 +60,7 @@ class AbsensiController extends Controller
             $uid = trim((string) $request->input('kartu_uid'));
 
             if ($uid === '') {
-                return $this->response('kartu_uid wajib diisi.', Response::HTTP_UNPROCESSABLE_ENTITY);
+                return $this->response('UID kartu wajib diisi.', Response::HTTP_UNPROCESSABLE_ENTITY);
             }
 
             $prefix = strtoupper(substr($uid, 0, 4));
@@ -213,7 +213,16 @@ class AbsensiController extends Controller
             $tipe     = $request->input('subjek_tipe');
             $subjekId = (int) $request->input('subjek_id');
             if (!in_array($tipe, ['guru', 'karyawan'], true) || $subjekId < 1) {
-                return $this->response('subjek_tipe (guru|karyawan) dan subjek_id wajib diisi.', Response::HTTP_UNPROCESSABLE_ENTITY);
+                return $this->response('Jenis pegawai (guru/karyawan) dan pegawainya wajib dipilih.', Response::HTTP_UNPROCESSABLE_ENTITY);
+            }
+
+            // Dulu di luar 1-60 dipangkas diam-diam (999 -> 201 dengan 60). Samakan dengan
+            // pengaturan absensi untuk field yang sama: tolak 422.
+            $validate = \Illuminate\Support\Facades\Validator::make($request->only('durasi_menit'), [
+                'durasi_menit' => 'nullable|integer|min:1|max:60',
+            ]);
+            if ($validate->fails()) {
+                return $this->response($validate->errors()->first(), Response::HTTP_UNPROCESSABLE_ENTITY, $validate->errors());
             }
 
             // Validasi pegawai ada di service terkait

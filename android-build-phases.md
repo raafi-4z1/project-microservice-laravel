@@ -17,7 +17,7 @@ menggunakan Claude Code (model: Claude Opus 4.8, reasoning effort `xhigh`).
    setujui → baru eksekusi.
 3. **Gate wajib lulus sebelum lanjut fase berikutnya.** Kalau gagal, perbaiki di
    sesi itu juga — jangan menumpuk utang ke fase berikutnya.
-4. **Verifikasi selalu terhadap backend sungguhan** (`https://192.168.12.179/api`,
+4. **Verifikasi selalu terhadap backend sungguhan** (`https://192.168.12.173/api`,
    server sekolah di LAN, dari emulator maupun HP fisik) memakai akun test per
    role — bukan mock. Daftar akun: tabel di `docs/api-sample-responses.md`.
    IP-nya dari DHCP dan bisa berpindah, jadi jangan dipatok di kode.
@@ -99,7 +99,7 @@ menggunakan Claude Code (model: Claude Opus 4.8, reasoning effort `xhigh`).
         **Gradle Sync** di Android Studio (tidak selalu otomatis)
       - Jangan mengedit file yang sama di dua editor bersamaan; biarkan Claude
         Code yang menulis, Android Studio untuk melihat/preview/menjalankan
-- [ ] Emulator/HP bisa mengakses backend: buka `https://192.168.12.179/api` dari
+- [ ] Emulator/HP bisa mengakses backend: buka `https://192.168.12.173/api` dari
       browser (respons JSON 404 "Data atau alamat tidak ditemukan." = BERHASIL tembus;
       abaikan warning sertifikat — cert untuk gateway.test diakses lewat IP)
 
@@ -120,7 +120,7 @@ AGP/Kotlin/Compose BOM yang kompatibel rawan gagal. Biarkan wizard menangani itu
    - Name: `SMANSA Tanjung`
    - Package name: `id.sch.sman1tanjung.sim`
    - Save location: folder `sim-sekolah-android`
-   - Language: Kotlin · Minimum SDK: **API 24** · Build config: **Kotlin DSL**
+   - Language: Kotlin · Minimum SDK: **API 26** (java.time) · Build config: **Kotlin DSL**
 3. Tunggu Gradle Sync selesai, tekan **Run ▶** — pastikan app kosong tampil di
    emulator/HP. Ini membuktikan toolchain sehat SEBELUM kode ditambahkan.
 4. Kembalikan `CLAUDE.md` dan `docs/` ke folder project.
@@ -141,7 +141,7 @@ Preview/emulator/Logcat; penulisan kode lewat Claude Code di VS Code.)
 > (Compose M3, Navigation, Ktor + kotlinx.serialization, Koin, Coil 3,
 > multiplatform-settings), NavHost kosong dengan route sealed class, dan satu
 > layar placeholder. Base URL via BuildConfig (debug:
-> https://192.168.12.179/api). JANGAN implement fitur apa pun dulu.
+> https://192.168.12.173/api). JANGAN implement fitur apa pun dulu.
 > Naikkan versi dependensi hanya ke kombinasi stabil yang kompatibel — verifikasi
 > lewat build, bukan asumsi. Kalau build pecah setelah menaikkan versi, kembalikan.
 >

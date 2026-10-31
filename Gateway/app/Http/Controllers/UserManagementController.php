@@ -207,7 +207,7 @@ class UserManagementController extends Controller
         // Tidak bisa reset password akun sendiri lewat endpoint ini — pakai /password
         if ($target->id === $requester->id) {
             return $this->response(
-                'Gunakan endpoint POST /password untuk mengubah password sendiri.',
+                'Untuk mengubah password sendiri, gunakan menu Ganti Password.',
                 Response::HTTP_FORBIDDEN
             );
         }

@@ -276,6 +276,7 @@ class NilaiController extends Controller
                     if ($request->filled('tahun_ajaran')) $q->where('tahun_ajaran', $request->tahun_ajaran);
                     if ($request->filled('semester'))     $q->where('semester', $request->semester);
                 })
+                ->whereHas('pengampuMapel')   // lewati nilai yatim (pengampu terhapus), sama dengan raport
                 ->orderBy('pengampu_mapel_id')
                 ->get()
                 ->map(fn($r) => $this->toApiArray($r));
@@ -307,6 +308,9 @@ class NilaiController extends Controller
                       ->where('tahun_ajaran', $request->tahun_ajaran)
                       ->where('semester', $request->semester)
                 )
+                // Lewati nilai yatim (pengampunya sudah dihapus): tanpa mapel, dan dulu
+                // ikut menyeret rataRata. Hapus pengampu bernilai kini ditolak 409.
+                ->whereHas('pengampuMapel')
                 ->orderBy('pengampu_mapel_id')
                 ->get();
 
@@ -369,6 +373,7 @@ class NilaiController extends Controller
             $raport = $siswaKelasRows->map(function ($sk) use ($request, $bobot) {
                 $nilaiList = Nilai::with('pengampuMapel')
                     ->where('siswa_kelas_id', $sk->id)
+                    ->whereHas('pengampuMapel')   // lewati nilai yatim (pengampu terhapus)
                     ->orderBy('pengampu_mapel_id')
                     ->get();
 

@@ -33,8 +33,8 @@ Base URL: `https://gateway.test/api`
 
 | Method | Endpoint | Role | Keterangan |
 |--------|----------|------|------------|
-| GET | `/karyawan/all` | Semua | List karyawan (paginated, `?search=` nama/NIP/email/jabatan) |
-| GET | `/karyawan/nama` | Semua | **id + nama saja, TERMASUK yang sudah dihapus** (`withTrashed`). Tanpa batas halaman — ringan (2 kolom, tanpa foto/PII). `?ids=1,2,3` menyaring; `ids=` yang tak menyisakan angka valid balas kosong, bukan seluruh tabel. Dipakai klien sebagai cache resolusi id→nama; entitas non-aktif ikut agar nama historis di riwayat tak tampil `#<id>`. **Bukan pengganti `/all` untuk dropdown** |
+| GET | `/karyawan/all` | SuperAdmin, Admin, Guru, Karyawan (Siswa **403**) | List karyawan (paginated, `?search=` nama/NIP/email/jabatan). Non-pengelola (Guru, karyawan biasa) menerima field publik saja — tanpa `kartuStatus`, `email` tetap ada; pengelola penuh |
+| GET | `/karyawan/nama` | SuperAdmin, Admin, Guru, Karyawan (Siswa **403**) | **id + nama saja, TERMASUK yang sudah dihapus** (`withTrashed`). Tanpa batas halaman — ringan (2 kolom, tanpa foto/PII). `?ids=1,2,3` menyaring; `ids=` yang tak menyisakan angka valid balas kosong, bukan seluruh tabel. Dipakai klien sebagai cache resolusi id→nama; entitas non-aktif ikut agar nama historis di riwayat tak tampil `#<id>`. **Bukan pengganti `/all` untuk dropdown** |
 | GET | `/karyawan/foto/{id}` | SuperAdmin, Admin, Guru, Karyawan (sama dengan detail; Siswa 403) | **Berkas gambar** (image/webp), bukan Base64 dan bukan URL publik. Foto disimpan di disk `private`; memindahkannya ke disk publik berarti foto siapa pun bisa diambil yang menebak URL. `Cache-Control: private, max-age=86400`. Tanpa header Authorization → **401** |
 | GET | `/karyawan?idKaryawan={id}` | SuperAdmin, Admin, Karyawan, Guru | Detail karyawan. Untuk **non-pengelola** (Guru, karyawan biasa) field pribadi (alamat, `noTelp`, dll.) disaring — hanya SuperAdmin/Admin/**Administrator Sekolah** yang menerima profil lengkap. Role Siswa **403** |
 | POST | `/karyawan` | SuperAdmin, Admin | Tambah karyawan (foto opsional). `email` & `nip` wajib unik — duplikat dibalas **422**, dan Gateway menolak lebih dulu bila email sudah dipakai akun user lain |
@@ -56,7 +56,7 @@ Base URL: `https://gateway.test/api`
 | POST | `/karyawan/pin/set` | Set PIN absensi (di-hash) — user-facing: `POST /absensi/pin/atur` |
 | POST | `/karyawan/pin/verify` | Verifikasi NIP+PIN saat absen PIN di terminal |
 
-> Tabel `karyawans` memiliki kolom absensi: `kartu_uid`, `kartu_status` (`belum_terbit`/`aktif`/`hilang`/`blokir`), `kartu_diterbitkan_at`, `pin_hash` (hidden). Alur absensi lengkap: lihat [Gateway/README.md](../Gateway/README.md) & [AkademikService/README.md](../AkademikService/README.md).
+> Tabel `karyawans` memiliki kolom absensi: `kartu_uid`, `kartu_status` (`belum_terbit`/`aktif`/`hilang`/`blokir`), `kartu_diterbitkan_at` — di **respons API** (detail & terbitkan/blokir) bernama `kartuUid`, `kartuStatus`, `kartuDiterbitkanAt` di ketiga service (guru & siswa dulu snake_case, diseragamkan 2026-10-31), `pin_hash` (hidden). Alur absensi lengkap: lihat [Gateway/README.md](../Gateway/README.md) & [AkademikService/README.md](../AkademikService/README.md).
 
 Saat `POST /karyawan`, Gateway otomatis membuat akun user role `Karyawan` (password default = email → wajib ganti saat login pertama), sama seperti alur Guru/Siswa.
 

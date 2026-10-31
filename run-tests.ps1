@@ -328,9 +328,59 @@ if ($r.data) { Info "User: $($r.data.email) | role=$($r.data.role)" }
 $r = Api GET "user" -Token "invalid_token_xyz"
 Chk "Akses /user dengan token invalid (harus 401)" $r 401
 
+# 0-G. Sapu residu run yang terhenti sebelum Phase 17 (Ctrl+C, crash, mati listrik).
+# Sisa seperti itu menumpuk di dropdown app (temuan 2026-10-31: 41 mapel "Uji AS",
+# 2 kelas "X MIPA 99") dan — lebih parah — akun Admin/Adm. Sekolah uji tetap AKTIF
+# dengan password yang tertulis di skrip ini. Pola SENGAJA sempit: hanya kode/nama/
+# email buatan suite ini; data seed & akun akuntest.* tak tersentuh. Lewat API (soft
+# delete), jadi bisa dipulihkan bila ternyata salah sapu.
+$sapu = @()
+function Sapu([string]$Hapus, [string]$Label) {
+    $rs = Api DELETE $Hapus
+    if ($rs.resCode -in 200, 202) { $script:sapu += $Label }
+    else { Write-Host "  [WARN] gagal menyapu $Label ($($rs.resCode)): $($rs.resMsg)" -ForegroundColor Yellow }
+}
+foreach ($q in 'MIPA', 'IPS') {
+    foreach ($k in @((Api GET "class/all`?search=$q&per_page=200").data.data)) {
+        if ($k.namaKelas -in @('X MIPA 99', 'XI IPS 98')) { Sapu "class/$($k.idKelas)" "kelas $($k.namaKelas) #$($k.idKelas)" }
+    }
+}
+foreach ($q in 'Test Mapel', 'Uji AS') {
+    foreach ($m in @((Api GET "mapel/all`?search=$([uri]::EscapeDataString($q))&per_page=200").data.data)) {
+        if (($m.kode -match '^TST\d{6,}$' -and $m.namaPelajaran -match '^Test Mapel \d+$') -or
+            ($m.kode -match '^AS\d{4,}$'  -and $m.namaPelajaran -match '^Uji AS \d+$')) {
+            Sapu "mapel/$($m.idPelajaran)" "mapel $($m.namaPelajaran) #$($m.idPelajaran)"
+        }
+    }
+}
+# Karyawan AS/Esc (14.8) — menghapus record domain ikut menghapus akun login-nya
+foreach ($kr in @((Api GET "karyawan/all`?search=sekolah.test&per_page=200").data.data)) {
+    if ($kr.email -match '^(as\.tu|as\.biasa|esc2)\.\d+@sekolah\.test$') { Sapu "karyawan/$($kr.idKaryawan)" "karyawan $($kr.namaLengkap) #$($kr.idKaryawan)" }
+}
+# Guru/siswa uji kartu (16-A)
+foreach ($m in @(@{ u = 'guru'; k = 'idGuru'; e = '^kt\.\d{12}@example\.com$' }, @{ u = 'siswa'; k = 'idSiswa'; e = '^ks\.\d{12}@example\.com$' })) {
+    foreach ($x in @((Api GET "$($m.u)/all`?search=$([uri]::EscapeDataString('Uji Kartu'))&per_page=200").data.data)) {
+        $em = (Api GET "$($m.u)`?$($m.k)=$($x.($m.k))").data.email
+        if ($x.namaLengkap -match '^Uji Kartu \d{6}$' -and $em -match $m.e) { Sapu "$($m.u)/$($x.($m.k))" "$($m.u) $($x.namaLengkap) #$($x.($m.k))" }
+    }
+}
+# Akun login Phase 1 & 14 (Admin/Siswa/Karyawan uji)
+foreach ($q in 'testuser_', 'testsiswarole_', 'testkaryawan_') {
+    foreach ($u in @((Api GET "users`?search=$q&per_page=200").data.data)) {
+        if ($u.email -match "^$q\d{6}@example\.com$") { Sapu "users/$($u.id)" "akun $($u.role) $($u.email)" }
+    }
+}
+if ($sapu.Count -gt 0) {
+    Write-Host "  [SAPU] $($sapu.Count) residu run sebelumnya dihapus:" -ForegroundColor DarkYellow
+    $sapu | ForEach-Object { Write-Host "         - $_" -ForegroundColor DarkGray }
+} else { Info "Tidak ada residu run sebelumnya" }
+
 # ──────────────────────────────────────────────
 #  PHASE 1 — USER MANAGEMENT & REGISTER
 # ──────────────────────────────────────────────
+# Phase 1-16 di dalam try: Phase 17 (cleanup) ada di `finally`-nya.
+try {
+
 Section "Phase 1: User Management & Register"
 
 $testUserEmail    = "testuser_${TS}@example.com"
@@ -516,11 +566,17 @@ if ($r.resCode -eq 201) {
     $script:CREATED['kelas'] = $testKelasId
     Info "Created idKelas=$testKelasId"
 } elseif ($r.resCode -eq 409) {
-    $script:PASS++
-    Write-Host "  [PASS] POST /class -- kelas sudah ada (409), skip create test" -ForegroundColor Green
-    # Ambil id dari existing
-    $all = (Api GET "class/all?per_page=100").data.data
-    foreach ($k in $all) { if ($k.namaKelas -like "*MIPA*" -and $k.tingkat -eq 1) { $testKelasId = $k.idKelas; break } }
+    # Sisa run yang terhenti: pakai kelas uji itu sendiri (nama PERSIS), dan ikut dihapus
+    # di cleanup. Dulu diambil "kelas MIPA tingkat 1 pertama" — bisa kelas seed X MIPA 1,
+    # yang lalu diubah limitnya & dipakai uji pembagian kelas.
+    $sisa = @((Api GET "class/all`?search=MIPA&per_page=200").data.data | Where-Object { $_.namaKelas -eq 'X MIPA 99' })[0]
+    if ($sisa) {
+        $testKelasId = $sisa.idKelas
+        $script:CREATED['kelas'] = $testKelasId
+        $script:PASS++; Write-Host "  [PASS] POST /class -- sisa kelas uji X MIPA 99 dipakai ulang (409)" -ForegroundColor Green
+    } else {
+        $script:FAIL++; Write-Host "  [FAIL] POST /class 409 tapi kelas X MIPA 99 tidak ditemukan" -ForegroundColor Red
+    }
 } else {
     Chk "POST /class (buat kelas test)" $r 201
 }
@@ -534,6 +590,26 @@ if ($testKelasId) {
 # 2-E. POST /class tanpa field wajib → 422
 $r = Api POST "class" @{ tingkat = 1 }
 Chk "POST /class tanpa field wajib (harus 422)" $r 422
+
+# 2-E1. Kelas ganda & noKelas di luar batas (temuan app 2026-10-31: dua "X MIPA 99" aktif;
+# noKelas tanpa batas atas padahal nama_kelas hanya 25 karakter)
+if ($testKelasId) {
+    $r = Api POST "class" @{ noKelas = 99; tingkat = 1; jurusan = "MIPA"; limitSiswa = 30 }
+    Chk "POST /class X MIPA 99 lagi (ganda, harus 409)" $r 409
+    if ($r.resCode -eq 201) { Api DELETE "class/$($r.data.idKelas)" | Out-Null }
+
+    $seedX1 = @((Api GET "class/all`?search=MIPA&per_page=200").data.data | Where-Object { $_.namaKelas -eq 'X MIPA 1' })[0]
+    if ($seedX1) {
+        $r = Api POST "class/update" @{ idKelas = $testKelasId; noKelas = 1 }
+        Chk "POST /class/update jadi nama kelas yang sudah ada (harus 409)" $r 409
+        if ($r.resCode -eq 202) { Api POST "class/update" @{ idKelas = $testKelasId; noKelas = 99 } | Out-Null }
+    } else { Skip "POST /class/update ke nama ganda" "kelas X MIPA 1 tidak ada" }
+}
+foreach ($v in @(100, '1.5', 0)) {
+    $r = Api POST "class" @{ noKelas = $v; tingkat = 1; jurusan = "MIPA"; limitSiswa = 30 }
+    Chk "POST /class noKelas=$v (harus 422)" $r 422
+    if ($r.resCode -eq 201) { Api DELETE "class/$($r.data.idKelas)" | Out-Null }
+}
 
 # 2-E2. GET /class/all?search= — cari by jurusan (kelas test jurusan=MIPA)
 $r = Api GET "class/all`?search=MIPA"
@@ -582,7 +658,9 @@ if ($mapelId) {
 } else { Skip "GET /mapel?idPelajaran=" "tidak ada mapel" }
 
 # 3-C. POST /mapel — buat mapel test
-$testKode  = "TST$TS"
+# Kode bertanggal: mapel yang sudah dihapus tetap memegang indeks unik `kode`, jadi
+# "TST" + jam saja (HHmmss) bisa bertabrakan dengan sisa run hari lain.
+$testKode  = "TST$(Get-Date -Format 'yyMMddHHmmss')"
 $r = Api POST "mapel" @{ kode = $testKode; namaPelajaran = "Test Mapel $TS"; keterangan = "Dibuat oleh run-tests.ps1" }
 $testMapelId = $null
 if ($r.resCode -eq 201) {
@@ -603,6 +681,34 @@ if ($testMapelId) {
 # 3-E. POST /mapel tanpa field wajib → 422
 $r = Api POST "mapel" @{ keterangan = "hanya keterangan" }
 Chk "POST /mapel tanpa kode/namaPelajaran (harus 422)" $r 422
+
+# 3-E1. Kode ganda & melebihi kolom → 422, bukan 500 (temuan app 2026-10-31)
+if ($testMapelId) {
+    # huruf kecil: kode disimpan huruf besar, jadi "tst…" = "TST…"
+    $r = Api POST "mapel" @{ kode = $testKode.ToLower(); namaPelajaran = "Ganda $TS" }
+    Chk "POST /mapel kode ganda (huruf kecil, harus 422 bukan 500)" $r 422
+    if ($script:LAST_CHK -and "$($r.resMsg)" -notmatch '^Kode mapel sudah dipakai') {
+        $script:FAIL++; Write-Host "  [FAIL] pesan kode ganda tak sesuai: $($r.resMsg)" -ForegroundColor Red
+    }
+    if ($r.resCode -eq 201) { Api DELETE "mapel/$($r.data.idPelajaran)" | Out-Null }
+
+    $mapelLain = @((Api GET "mapel/all`?per_page=5").data.data | Where-Object { $_.idPelajaran -ne $testMapelId })[0]
+    if ($mapelLain) {
+        $r = Api POST "mapel/update" @{ idPelajaran = $testMapelId; kode = $mapelLain.kode }
+        Chk "POST /mapel/update kode milik mapel lain (harus 422)" $r 422
+        if ($r.resCode -eq 202) { Api POST "mapel/update" @{ idPelajaran = $testMapelId; kode = $testKode } | Out-Null }
+    }
+}
+$uidMp = Get-Date -Format 'yyMMddHHmmss'
+foreach ($c in @(
+    @{ n = 'kode 51 karakter';           b = @{ kode = ('K' * 51); namaPelajaran = "Uji Panjang $TS" } }
+    @{ n = 'namaPelajaran 129 karakter'; b = @{ kode = "PJ$uidMp"; namaPelajaran = ('N' * 129) } }
+    @{ n = 'keterangan 256 karakter';    b = @{ kode = "PK$uidMp"; namaPelajaran = "Uji Panjang $TS"; keterangan = ('K' * 256) } }
+)) {
+    $r = Api POST "mapel" $c.b
+    Chk "POST /mapel $($c.n) (harus 422, bukan 500)" $r 422
+    if ($r.resCode -eq 201) { Api DELETE "mapel/$($r.data.idPelajaran)" | Out-Null }
+}
 
 # 3-F. GET /mapel/all?search= — kode test unik harus menemukan tepat 1
 if ($testMapelId) {
@@ -1352,6 +1458,10 @@ $r = Api POST "akademik/pengaturan-nilai" @{
     tahun_ajaran = $tahun; semester = [int]$semester; bobot_harian = 50; bobot_uts = 25; bobot_uas = 25
 }
 Chk "POST pengaturan duplikat semester (harus 409)" $r 409
+# resMsg tampil apa adanya di app: tanpa istilah teknis "PATCH" (temuan app 2026-10-31)
+if ($script:LAST_CHK -and "$($r.resMsg)" -match 'PATCH|endpoint') {
+    $script:FAIL++; Write-Host "  [FAIL] pesan 409 pengaturan nilai masih teknis: $($r.resMsg)" -ForegroundColor Red
+}
 
 # 11-D. POST total bobot ≠ 100 → 422
 $r = Api POST "akademik/pengaturan-nilai" @{
@@ -1410,6 +1520,16 @@ if ($testSiswaKelasId -and $testPengampuId) {
         } else {
             $script:FAIL++; Write-Host "  [FAIL] nilai_akhir seharusnya null: $($r.data.nilaiAkhir)" -ForegroundColor Red
         }
+    }
+
+    # 12-A2. Hapus pengampu yang sudah punya nilai → 409 (dulu 202 dan nilainya yatim:
+    # raport tanpa mapel; temuan app 2026-10-31). Nilainya harus tetap ada.
+    if ($testNilaiId) {
+        $r = Api DELETE "akademik/pengampu/$testPengampuId"
+        Chk "DELETE pengampu yang masih punya nilai (harus 409)" $r 409
+        $masih = @((Api GET "akademik/nilai/pengampu/$testPengampuId").data | Where-Object { $_.idNilai -eq $testNilaiId })
+        if ($masih.Count -eq 1) { $script:PASS++; Write-Host "  [PASS] nilai tetap ada setelah hapus pengampu ditolak" -ForegroundColor Green }
+        else { $script:FAIL++; Write-Host "  [FAIL] nilai hilang dari pengampu setelah DELETE ($($r.resCode))" -ForegroundColor Red }
     }
 
     # 12-B. POST nilai out-of-range → 422
@@ -2085,7 +2205,9 @@ if ($asTU -and $asBiasa) {
     }
 
     # Hak tulis akademik & master data: TU boleh (bukan 403), karyawan biasa 403
-    $tsX = Get-Date -Format 'mmss'
+    # Stempel lengkap: mapel terhapus tetap memegang kode unik, `mmss` saja bisa
+    # bertabrakan dengan run lain -> 422 (masih "lolos gate", tapi bukan karena itu).
+    $tsX = Get-Date -Format 'yyMMddHHmmss'
     foreach ($ep in @(
         @('akademik/kelas/assign', @{ siswa_id = 99999; kelas_id = 99999; tahun_ajaran = $tahun; semester = [int]$semester }),
         @('akademik/pengampu',     @{ guru_id = 99999; mapel_id = 99999; kelas_id = 99999; tahun_ajaran = $tahun; semester = [int]$semester }),
@@ -2094,6 +2216,11 @@ if ($asTU -and $asBiasa) {
         $rTU = Api POST $ep[0] $ep[1] -Token $asTU.tok
         if ($rTU.resCode -ne 403) { $script:PASS++; Write-Host "  [PASS] TU -> POST $($ep[0]) lolos gate role (resCode=$($rTU.resCode))" -ForegroundColor Green }
         else { $script:FAIL++; Write-Host "  [FAIL] TU -> POST $($ep[0]) masih 403" -ForegroundColor Red }
+        # Mapel ini SUNGGUH terbuat (201). Dulu tak pernah dihapus -> satu "Uji AS …"
+        # baru di daftar mapel setiap run (41 sisa per 2026-10-31).
+        if ($ep[0] -eq 'mapel' -and $rTU.resCode -eq 201 -and $rTU.data.idPelajaran) {
+            Api DELETE "mapel/$($rTU.data.idPelajaran)" | Out-Null
+        }
 
         $rBi = Api POST $ep[0] $ep[1] -Token $asBiasa.tok
         Chk "Karyawan biasa -> POST $($ep[0]) (harus 403)" $rBi 403
@@ -2241,6 +2368,21 @@ if ($asTU -and $asBiasa) {
         Chk "Karyawan biasa -> GET /$ep (tetap 200, info sekolah)" $r 200
     }
 
+    # Daftar karyawan disaring seperti detailnya (temuan app 2026-10-31): non-pengelola
+    # tanpa status kartu absensi; `email` WAJIB tetap (app mengenali "karyawan saya" dari situ).
+    $r = Api GET "karyawan/all`?per_page=5" -Token $asBiasa.tok
+    if ($r.resCode -eq 200 -and @($r.data.data).Count -gt 0) {
+        $kunci = @($r.data.data)[0].PSObject.Properties.Name
+        if (($kunci -contains 'email') -and ($kunci -notcontains 'kartuStatus')) { $script:PASS++; Write-Host "  [PASS] karyawan/all untuk karyawan biasa: ada email, tanpa kartuStatus" -ForegroundColor Green }
+        else { $script:FAIL++; Write-Host "  [FAIL] karyawan/all untuk karyawan biasa tak tersaring — key: $($kunci -join ',')" -ForegroundColor Red }
+    } else { Skip "karyawan/all tersaring (karyawan biasa)" "resCode=$($r.resCode)" }
+    $r = Api GET "karyawan/all`?per_page=5" -Token $asTU.tok
+    if ($r.resCode -eq 200 -and @($r.data.data).Count -gt 0) {
+        $kunci = @($r.data.data)[0].PSObject.Properties.Name
+        if ($kunci -contains 'kartuStatus') { $script:PASS++; Write-Host "  [PASS] karyawan/all untuk Adm. Sekolah tetap penuh (kartuStatus ada)" -ForegroundColor Green }
+        else { $script:FAIL++; Write-Host "  [FAIL] karyawan/all untuk Adm. Sekolah ikut tersaring — Kelola Kartu butuh kartuStatus" -ForegroundColor Red }
+    } else { Skip "karyawan/all penuh (Adm. Sekolah)" "resCode=$($r.resCode)" }
+
     # (c) Direktori siswa ditutup total untuk karyawan biasa
     $r = Api GET "siswa/all" -Token $asBiasa.tok
     Chk "Karyawan biasa -> GET /siswa/all (harus 403)" $r 403
@@ -2248,6 +2390,15 @@ if ($asTU -and $asBiasa) {
     Chk "Karyawan biasa -> GET /siswa?idSiswa= (harus 403)" $r 403
     $r = Api GET "siswa/all" -Token $asTU.tok
     Chk "Adm. Sekolah -> GET /siswa/all (harus 200)" $r 200
+
+    # Kebalikannya: Siswa tak boleh membuka direktori pegawai. Dulu karyawan/all & /nama
+    # tanpa check.role -> Siswa menerima email/NIP/status kartu seluruh pegawai.
+    $tokS = if ($siswaTok) { $siswaTok } else { $siswaTestToken }
+    if ($tokS) {
+        foreach ($ep in @('karyawan/all', 'karyawan/nama')) {
+            Chk "Siswa -> GET /$ep (harus 403)" (Api GET $ep -Token $tokS) 403
+        }
+    } else { Skip "Siswa -> karyawan/all & /nama" "token siswa tidak tersedia" }
 } else {
     Skip "Privasi karyawan biasa" "pasangan akun karyawan Phase 14.8 tidak tersedia"
 }
@@ -2719,11 +2870,31 @@ if ($kartuGuruId) {
     Chk "POST /guru/kartu/terbitkan (guru uji $kartuGuruId)" $r 200
 } else { Skip "Kartu guru" "guru uji kartu gagal dibuat" }
 
+# 16-A2. Detail memakai nama field kartu camelCase di KETIGA modul (temuan app 2026-10-31:
+# guru & siswa dulu kartu_uid/kartu_status -> app membacanya "Belum ada").
+foreach ($m in @(
+    @{ u = "guru`?idGuru=$kartuGuruId";    ada = $kartuGuruId }
+    @{ u = "siswa`?idSiswa=$kartuSiswaId"; ada = $kartuSiswaId }
+    @{ u = "karyawan`?idKaryawan=$(NullOr $karyawanId 0)"; ada = $karyawanId }
+)) {
+    if (-not $m.ada) { continue }
+    $r = Api GET $m.u
+    if ($r.resCode -ne 200) { Skip "field kartu $($m.u)" "resCode=$($r.resCode)"; continue }
+    $kunci = $r.data.PSObject.Properties.Name
+    if (($kunci -contains 'kartuStatus') -and ($kunci -notcontains 'kartu_status') -and ($kunci -notcontains 'kartu_uid')) {
+        $script:PASS++; Write-Host "  [PASS] $($m.u.Split('?')[0]) detail: kartuUid/kartuStatus camelCase" -ForegroundColor Green
+    } else {
+        $script:FAIL++; Write-Host "  [FAIL] $($m.u.Split('?')[0]) detail nama field kartu: $(($kunci | Where-Object { $_ -like 'kartu*' }) -join ',')" -ForegroundColor Red
+    }
+}
+
 # 16-B. Absensi keluar (pulang awal) — disetujui Admin/Guru (wali)
-if ($siswaId) {
-    $r = Api POST "akademik/absensi/keluar" @{ siswa_id = $siswaId; jenis = "pulang_awal"; keterangan = "test $TS" }
+# Siswa uji (16-A), bukan seed: catatan izin keluar tak bisa dihapus, dan dulu setiap run
+# menambah satu "pulang_awal test …" ke riwayat Andi Wijaya (akun Siswa uji app).
+if ($kartuSiswaId) {
+    $r = Api POST "akademik/absensi/keluar" @{ siswa_id = $kartuSiswaId; jenis = "pulang_awal"; keterangan = "test $TS" }
     Chk "POST /akademik/absensi/keluar (pulang_awal)" $r 201
-    $r = Api POST "akademik/absensi/keluar" @{ siswa_id = $siswaId; jenis = "bolos" }
+    $r = Api POST "akademik/absensi/keluar" @{ siswa_id = $kartuSiswaId; jenis = "bolos" }
     Chk "POST /akademik/absensi/keluar jenis invalid (harus 422)" $r 422
     $r = Api GET "akademik/absensi/keluar"
     Chk "GET /akademik/absensi/keluar (daftar)" $r 200
@@ -2749,6 +2920,13 @@ if ($guruId) {
 if ($guruId) {
     $r = Api POST "absensi/pin/buka" @{ subjek_tipe = "guru"; subjek_id = $guruId; durasi_menit = 10 }
     Chk "POST /absensi/pin/buka (admin, guru $guruId)" $r 201
+
+    # Di luar 1-60 dulu dipangkas diam-diam (999 -> 201 dengan 60); kini 422 seperti
+    # pengaturan absensi untuk field yang sama (temuan app 2026-10-31).
+    foreach ($d in @(999, 0)) {
+        $r = Api POST "absensi/pin/buka" @{ subjek_tipe = "guru"; subjek_id = $guruId; durasi_menit = $d }
+        Chk "POST /absensi/pin/buka durasi_menit=$d (harus 422)" $r 422
+    }
 }
 if ($siswaTestToken) {
     $r = Api POST "absensi/pin/buka" @{ subjek_tipe = "guru"; subjek_id = 1 } -Token $siswaTestToken
@@ -2884,6 +3062,9 @@ if ($perId) {
 
     $r = Api POST "akademik/pengaturan-absensi" $body
     Chk "POST /akademik/pengaturan-absensi duplikat (harus 409)" $r 409
+    if ($script:LAST_CHK -and "$($r.resMsg)" -match 'PATCH|endpoint') {
+        $script:FAIL++; Write-Host "  [FAIL] pesan 409 pengaturan absensi masih teknis: $($r.resMsg)" -ForegroundColor Red
+    }
 
     $r = Api GET "akademik/pengaturan-absensi/efektif`?tanggal=2030-02-05"
     Chk "GET /akademik/pengaturan-absensi/efektif (dalam periode)" $r 200
@@ -3508,6 +3689,9 @@ if ($script:LAST_CHK) {
     Api DELETE "users/$($uW.id)" | Out-Null
 }
 
+} finally {
+# Cleanup di `finally`: tetap jalan walau suite terhenti di tengah (Ctrl+C, error
+# fatal). Dulu run yang terhenti meninggalkan kelas/mapel/karyawan & AKUN uji aktif.
 Section "Phase 17: Cleanup"
 
 if ($CFG.SkipCleanup) {
@@ -3587,6 +3771,7 @@ if ($CFG.SkipCleanup) {
 
     Write-Host "  Cleanup selesai." -ForegroundColor DarkGray
 }
+}  # akhir try/finally Phase 1-17
 
 
 

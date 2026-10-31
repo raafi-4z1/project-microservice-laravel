@@ -108,7 +108,7 @@ class PengaturanAbsensiController extends Controller
             $periodeId = $request->input('periode_id');
             if ($this->sudahAda($request->tahun_ajaran, $request->semester, $periodeId)) {
                 return $this->response(
-                    'Pengaturan untuk semester/periode ini sudah ada. Gunakan PATCH untuk mengubah.',
+                    'Pengaturan untuk semester/periode ini sudah ada. Ubah lewat tombol Edit.',
                     Response::HTTP_CONFLICT
                 );
             }

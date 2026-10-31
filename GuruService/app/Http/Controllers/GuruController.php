@@ -718,6 +718,11 @@ class GuruController extends Controller
             'status_pernikahan'    => 'statusPernikahan',
             'nomor_sk_pengangkatan'=> 'nomorSKPengangkatan',
             'nomor_sertifikasi'    => 'nomorSertifikasi',
+            // Dulu tak dipetakan -> detail guru mengirim snake_case, padahal karyawan &
+            // respons terbitkan/blokir kartu camelCase (temuan app 2026-10-31).
+            'kartu_uid'            => 'kartuUid',
+            'kartu_status'         => 'kartuStatus',
+            'kartu_diterbitkan_at' => 'kartuDiterbitkanAt',
         ];
         $result = [];
         foreach ($data as $key => $value) {

@@ -182,7 +182,7 @@ Write-Host "  1. Lengkapi docs/ui-ux/ (opsional): design-notes.md, tema Material
 Write-Host "     font, app icon, screenshot referensi. Dipakai otomatis di Fase 1."
 Write-Host "  2. Edit CLAUDE.md -> sesuaikan IP backend LAN (baris IP-SERVER)"
 Write-Host "  3. Buat kerangka project (SEKALI): Android Studio -> New Project ->"
-Write-Host "     Empty Activity/Compose, package id.sch.sman1tanjung.sim, minSdk 24,"
+Write-Host "     Empty Activity/Compose, package id.sch.sman1tanjung.sim, minSdk 26,"
 Write-Host "     Kotlin DSL, lokasi = folder ini. Folder harus KOSONG saat wizard"
 Write-Host "     jalan -> pindahkan CLAUDE.md + docs/ sementara, kembalikan setelah."
 Write-Host "     Pastikan Run berhasil dulu (bukti toolchain sehat)."

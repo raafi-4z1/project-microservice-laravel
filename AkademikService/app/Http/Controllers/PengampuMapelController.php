@@ -8,6 +8,7 @@ use Illuminate\Http\Response;
 use Illuminate\Support\Facades\Validator;
 use App\Models\PengampuMapel;
 use App\Models\JadwalPelajaran;
+use App\Models\Nilai;
 use App\Traits\ApiResponser;
 use App\Traits\PaginasiRiwayat;
 
@@ -118,6 +119,19 @@ class PengampuMapelController extends Controller
             $record = PengampuMapel::find($id);
             if (!$record) {
                 return $this->response("Data pengampu mapel dengan id:{$id} tidak ditemukan.", Response::HTTP_NOT_FOUND);
+            }
+
+            // Dulu terhapus walau sudah ada nilai -> nilainya yatim (raport tanpa mapel).
+            // Sama dengan hapus guru/kelas yang masih dipakai: tolak. Mengganti pengajar
+            // cukup PATCH pengampu/{id} (Ganti Guru) — nilai tetap di penugasan yang sama.
+            $jumlahNilai = Nilai::where('pengampu_mapel_id', $id)->count();
+            if ($jumlahNilai > 0) {
+                return $this->response(
+                    "Pengampu ini masih memiliki {$jumlahNilai} nilai siswa. Hapus nilainya dulu, "
+                    . 'atau gunakan Ganti Guru bila hanya pengajarnya yang berubah.',
+                    Response::HTTP_CONFLICT,
+                    ['jumlahNilai' => $jumlahNilai]
+                );
             }
 
             JadwalPelajaran::where('pengampu_mapel_id', $id)->delete();

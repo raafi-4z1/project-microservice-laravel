@@ -46,18 +46,22 @@ Base URL: `https://gateway.test/api`
 
 | Field | Wajib | Keterangan |
 |-------|-------|------------|
-| `kode` | ✅ | Kode unik mapel (otomatis diubah ke UPPERCASE) |
-| `namaPelajaran` | ✅ | Nama mata pelajaran |
-| `keterangan` | ❌ | Deskripsi tambahan |
+| `kode` | ✅ | Kode unik mapel, maks **50** karakter (otomatis UPPERCASE; `mtk` = `MTK`) |
+| `namaPelajaran` | ✅ | Nama mata pelajaran, maks **128** karakter |
+| `keterangan` | ❌ | Deskripsi tambahan, maks **255** karakter |
+
+Kode yang sudah dipakai → **422** *"Kode mapel sudah dipakai data lain."* — termasuk kode milik
+mapel yang sudah **dihapus** (indeks unik `mapels.kode` tetap memegangnya). Melebihi batas → 422
+per field. Dulu keduanya jatuh ke MySQL → **500** (temuan app 2026-10-31).
 
 ### POST /mapel/update (update mapel)
 
 | Field | Wajib | Keterangan |
 |-------|-------|------------|
 | `idPelajaran` | ✅ | ID mata pelajaran yang diupdate |
-| `kode` | ❌ | Kode unik mapel |
-| `namaPelajaran` | ❌ | Nama mata pelajaran |
-| `keterangan` | ❌ | Deskripsi tambahan |
+| `kode` | ❌ | Kode unik mapel (maks 50; kode mapel lain → 422) |
+| `namaPelajaran` | ❌ | Nama mata pelajaran (maks 128) |
+| `keterangan` | ❌ | Deskripsi tambahan (maks 255) |
 
 ---
 

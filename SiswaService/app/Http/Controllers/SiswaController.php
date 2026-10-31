@@ -719,6 +719,11 @@ class SiswaController extends Controller
             'nama_wali'     => 'namaWali',
             'hubungan_wali' => 'hubunganWali',
             'no_telp_wali'  => 'noTelpWali',
+            // Dulu tak dipetakan -> detail siswa mengirim snake_case, padahal karyawan &
+            // respons terbitkan/blokir kartu camelCase (temuan app 2026-10-31).
+            'kartu_uid'            => 'kartuUid',
+            'kartu_status'         => 'kartuStatus',
+            'kartu_diterbitkan_at' => 'kartuDiterbitkanAt',
         ];
         $result = [];
         foreach ($data as $key => $value) {

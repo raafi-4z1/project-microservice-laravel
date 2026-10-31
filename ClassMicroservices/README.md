@@ -46,19 +46,22 @@ Base URL: `https://gateway.test/api`
 
 | Field | Wajib | Keterangan |
 |-------|-------|------------|
-| `noKelas` | ✅ | Nomor urut kelas |
+| `noKelas` | ✅ | Nomor urut kelas — bilangan bulat **1–99** |
 | `tingkat` | ✅ | `1` (X) / `2` (XI) / `3` (XII) |
 | `jurusan` | ✅ | `MIPA` / `IPS` |
 | `limitSiswa` | ✅ | Kapasitas siswa (1–62) |
 
 `namaKelas` di-generate otomatis dari kombinasi tingkat, jurusan, dan noKelas (contoh: `X MIPA 1`).
+Kombinasi yang **sudah ada di kelas aktif** → **409** *"Kelas X MIPA 1 sudah ada."* — berlaku juga
+di `/class/update` (termasuk `namaKelas` kustom). Kelas yang sudah dihapus tidak dihitung. Dulu
+kombinasi ganda diterima (dua "X MIPA 99" aktif) dan `noKelas` tanpa batas atas (temuan app 2026-10-31).
 
 ### POST /class/update (update kelas)
 
 | Field | Wajib | Keterangan |
 |-------|-------|------------|
 | `idKelas` | ✅ | ID kelas yang diupdate |
-| `noKelas` | ❌ | Nomor urut kelas |
+| `noKelas` | ❌ | Nomor urut kelas (1–99) |
 | `tingkat` | ❌ | `1` / `2` / `3` |
 | `jurusan` | ❌ | `MIPA` / `IPS` |
 | `limitSiswa` | ❌ | Kapasitas siswa (1–62) |

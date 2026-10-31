@@ -72,7 +72,7 @@ Base URL: `https://gateway.test/api`
 |--------|----------|------|------------|
 | POST | `/akademik/pengampu` | SuperAdmin, Admin | Tetapkan guru pengampu mapel di kelas |
 | PATCH | `/akademik/pengampu/{id}` | SuperAdmin, Admin | Ganti guru pengampu |
-| DELETE | `/akademik/pengampu/{id}` | SuperAdmin, Admin | Hapus penugasan pengampu (soft delete) |
+| DELETE | `/akademik/pengampu/{id}` | SuperAdmin, Admin | Hapus penugasan pengampu (soft delete). Masih punya **nilai** → **409** + `data.jumlahNilai` (dulu 202 dan nilainya yatim); ganti pengajar cukup `PATCH` |
 | GET | `/akademik/kelas/{id}/pengampu` | Semua | Semua pengampu mapel aktif dalam kelas |
 | GET | `/akademik/guru/{id}/mapel` | Semua | Mapel aktif yang diampu guru |
 | GET | `/akademik/mapel/{id}/guru` | Semua | Guru aktif pengampu mapel |
@@ -241,7 +241,7 @@ Pemetaan slot (`ke`) → jam dinding. Bisa berbeda **per periode** (Ramadan) dan
 
 | Method | Endpoint | Role | Keterangan |
 |--------|----------|------|------------|
-| GET | `/akademik/raport/siswa/{id}` | SuperAdmin, Admin, Adm. Sekolah, Guru | Raport satu siswa (semua mapel) |
+| GET | `/akademik/raport/siswa/{id}` | SuperAdmin, Admin, Adm. Sekolah, Guru | Raport satu siswa (semua mapel). Nilai yang pengampunya sudah terhapus **dilewati** (juga di `raport/kelas` & `nilai/siswa`) |
 | GET | `/akademik/raport/kelas/{id}` | SuperAdmin, Admin, Adm. Sekolah, Guru **wali** | Raport seluruh siswa dalam kelas (guru non-wali → 403) |
 | GET | `/akademik/raport/saya` | Siswa | Raport diri sendiri (khusus role Siswa) |
 | GET | `/akademik/nilai/ranking/kelas/{id}` | SuperAdmin, Admin, Adm. Sekolah, Guru **wali** | Ranking **anggota aktif** kelas (guru non-wali → 403) |
@@ -282,7 +282,8 @@ oleh Gateway, tidak diekspos ke klien).
 #### Unduh laporan — `GET /akademik/nilai/ranking/angkatan/export`
 
 Parameter sama persis dengan endpoint di atas, ditambah `format=csv|pdf`
-(default `csv`). Format lain → **422**.
+(default `csv`). Format lain → **422**. Sel CSV yang diawali `=`, `+`, `-`, `@`, tab, atau CR
+diberi awalan `'` supaya tidak dijalankan sebagai rumus oleh Excel/Sheets (OWASP *CSV Injection*).
 
 | Format | Content-Type | Catatan |
 |---|---|---|

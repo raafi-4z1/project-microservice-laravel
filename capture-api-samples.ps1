@@ -118,6 +118,34 @@ function Redact([string]$raw) {
     return $raw
 }
 
+# ── Guru/siswa SEMENTARA untuk contoh kartu & izin keluar ──
+# Dulu contoh itu memakai Siswa 1 / Guru 1 (akun uji app): kartunya diterbitkan ulang
+# (QR lama mati) dan catatan izin keluar "dijemput orang tua" menumpuk di riwayat Andi
+# Wijaya setiap capture — tabel itu tak punya endpoint hapus. Membuat guru/siswa butuh
+# foto, jadi perlu multipart + JPEG kecil sungguhan (360x480, batas minimum).
+function Unggah-Sampel([string]$Path, [hashtable]$Fields, [string]$FilePath) {
+    $b   = [System.Guid]::NewGuid().ToString()
+    $enc = [System.Text.Encoding]::GetEncoding('iso-8859-1')
+    $sb  = New-Object System.Text.StringBuilder
+    foreach ($k in $Fields.Keys) { [void]$sb.Append("--$b`r`nContent-Disposition: form-data; name=`"$k`"`r`n`r`n$($Fields[$k])`r`n") }
+    [void]$sb.Append("--$b`r`nContent-Disposition: form-data; name=`"foto`"; filename=`"sampel.jpg`"`r`nContent-Type: image/jpeg`r`n`r`n")
+    [void]$sb.Append($enc.GetString([System.IO.File]::ReadAllBytes($FilePath)))
+    [void]$sb.Append("`r`n--$b--`r`n")
+    try {
+        $r = Invoke-WebRequest -Uri "$BaseUrl/$Path" -Method POST -UseBasicParsing -TimeoutSec 30 `
+             -Headers @{ Accept = 'application/json'; Authorization = "Bearer $($script:TOKEN)" } `
+             -ContentType "multipart/form-data; boundary=$b" -Body $enc.GetBytes($sb.ToString())
+        return $r.Content | ConvertFrom-Json
+    } catch { return $null }
+}
+function New-JpegSampel([string]$Path) {
+    $tmp = [System.IO.Path]::GetTempFileName() + '.php'
+    # ASCII: BOM dari Set-Content UTF8 (PS 5.1) ikut tercetak PHP
+    [System.IO.File]::WriteAllText($tmp, '<?php $im = imagecreatetruecolor(360, 480); imagefill($im, 0, 0, 0x5B8DEF); imagejpeg($im, $argv[1], 85);', [System.Text.Encoding]::ASCII)
+    & php $tmp $Path | Out-Null
+    Remove-Item $tmp -ErrorAction SilentlyContinue
+}
+
 function Add-Sample {
     param([string]$Method, [string]$Path, [hashtable]$Result, [string]$Note = "")
     [void]$MD.AppendLine("### ``$Method /$Path``")
@@ -427,17 +455,42 @@ if ($perId)    { Add-Sample DELETE "akademik/periode/$perId" (RawApi DELETE "aka
 Add-Section "Absensi (Kartu, Keluar, Rekap, PIN, Terminal)"
 
 # Kartu absensi (SuperAdmin/Admin) — UID opaque berprefix SIS-/GUR-/KAR-
-Add-Sample POST "siswa/kartu/terbitkan" (RawApi POST "siswa/kartu/terbitkan" @{ idSiswa = 1 }) "Terbitkan/ganti kartu siswa. ``kartuUid`` opaque (bukan NISN). Terbit-ulang menimpa UID lama."
-Add-Sample POST "siswa/kartu/blokir" (RawApi POST "siswa/kartu/blokir" @{ idSiswa = 1; status = "hilang" }) "Blokir kartu (``hilang``/``blokir``) -> scan ditolak."
-RawApi POST "siswa/kartu/terbitkan" @{ idSiswa = 1 } | Out-Null  # pulihkan kartu siswa 1 ke aktif
-Add-Sample POST "guru/kartu/terbitkan" (RawApi POST "guru/kartu/terbitkan" @{ idGuru = 1 }) "Kartu guru (prefix ``GUR-``); karyawan ``KAR-`` serupa via /karyawan/kartu/terbitkan."
+$uidSmp = Get-Date -Format 'yyMMddHHmmss'
+$imgSmp = Join-Path ([System.IO.Path]::GetTempPath()) "sampel-$uidSmp.jpg"
+New-JpegSampel $imgSmp
+$smpGuru = Unggah-Sampel "guru" @{
+    email = "smpg.$uidSmp@example.com"; nik = "39$uidSmp"; nip = "196001$uidSmp"; namaLengkap = "Guru Sampel $uidSmp"
+    telephone = '081234567890'; jenisKelamin = 'Laki-Laki'; tempatLahir = 'Tanjung'; tanggalLahir = '1990-01-01'
+    alamat = 'Jl. Sampel'; statusKepegawaian = 'PNS'; tanggalMasuk = '2020-01-01'; jabatan = 'Guru'
+    pendidikanTerakhir = 'S1'; jurusan = 'Matematika'; universitas = 'Univ Sampel'; tahunLulus = '2012'
+} $imgSmp
+$smpSiswa = Unggah-Sampel "siswa" @{
+    email = "smps.$uidSmp@example.com"; nisn = "39$uidSmp"; namaLengkap = "Siswa Sampel $uidSmp"; telephone = '081234567890'
+    jenisKelamin = 'Laki-Laki'; tempatLahir = 'Tanjung'; tanggalLahir = '2010-01-01'; tanggalMasuk = '2024-07-01'
+    alamat = 'Jl. Sampel'; namaIbu = 'Ibu Sampel'
+} $imgSmp
+Remove-Item $imgSmp -ErrorAction SilentlyContinue
+$smpGuruId  = $smpGuru.data.idGuru
+$smpSiswaId = $smpSiswa.data.idSiswa
+if (-not $smpGuruId -or -not $smpSiswaId) {
+    Write-Host "  [WARN] guru/siswa sampel gagal dibuat -- contoh kartu & izin keluar dilewati (seed tidak dipakai)" -ForegroundColor Yellow
+}
+if ($smpSiswaId) {
+    Add-Sample POST "siswa/kartu/terbitkan" (RawApi POST "siswa/kartu/terbitkan" @{ idSiswa = $smpSiswaId }) "Terbitkan/ganti kartu siswa. ``kartuUid`` opaque (bukan NISN). Terbit-ulang menimpa UID lama."
+    Add-Sample POST "siswa/kartu/blokir" (RawApi POST "siswa/kartu/blokir" @{ idSiswa = $smpSiswaId; status = "hilang" }) "Blokir kartu (``hilang``/``blokir``) -> scan ditolak."
+}
+if ($smpGuruId) {
+    Add-Sample POST "guru/kartu/terbitkan" (RawApi POST "guru/kartu/terbitkan" @{ idGuru = $smpGuruId }) "Kartu guru (prefix ``GUR-``); karyawan ``KAR-`` serupa via /karyawan/kartu/terbitkan."
+}
 [void]$MD.AppendLine('### `GET /kartu/qr?data=<uid>`')
 [void]$MD.AppendLine("")
 [void]$MD.AppendLine("Mengembalikan **image/svg+xml** (bukan JSON envelope) - QR siap cetak ke kartu fisik. Role SuperAdmin/Admin. Tidak di-capture di sini karena respons berupa SVG.")
 [void]$MD.AppendLine("")
 
 # Absensi keluar (pulang awal) — disetujui wali kelas/admin
-Add-Sample POST "akademik/absensi/keluar" (RawApi POST "akademik/absensi/keluar" @{ siswa_id = 1; jenis = "pulang_awal"; keterangan = "dijemput orang tua" }) "``jenis``: pulang_awal/izin_kegiatan/lomba/pulang_sakit. ``disetujuiOleh`` = id user penyetuju (diinject Gateway)."
+if ($smpSiswaId) {
+    Add-Sample POST "akademik/absensi/keluar" (RawApi POST "akademik/absensi/keluar" @{ siswa_id = $smpSiswaId; jenis = "pulang_awal"; keterangan = "dijemput orang tua" }) "``jenis``: pulang_awal/izin_kegiatan/lomba/pulang_sakit. ``disetujuiOleh`` = id user penyetuju (diinject Gateway)."
+}
 Add-Sample GET "akademik/absensi/keluar" (RawApi GET "akademik/absensi/keluar") "Daftar izin keluar (default hari ini WIB; filter ``tanggal``/``siswa_id``)."
 
 # Rekap absensi — rentang default awal bulan s/d hari ini (WIB)
@@ -473,6 +526,9 @@ if ($tmpJadwalId)     { Add-Sample DELETE "akademik/jadwal/$tmpJadwalId" (RawApi
 if ($tmpPengampuId)   { Add-Sample DELETE "akademik/pengampu/$tmpPengampuId" (RawApi DELETE "akademik/pengampu/$tmpPengampuId") }
 if ($tmpSiswaKelasId) { Add-Sample DELETE "akademik/kelas/assign/$tmpSiswaKelasId" (RawApi DELETE "akademik/kelas/assign/$tmpSiswaKelasId") }
 if ($tmpKelasId)      { Add-Sample DELETE "class/$tmpKelasId" (RawApi DELETE "class/$tmpKelasId") }
+# Guru/siswa sampel (kartu & izin keluar) — menghapus record domain ikut menghapus akunnya
+if ($smpSiswaId)      { RawApi DELETE "siswa/$smpSiswaId" | Out-Null }
+if ($smpGuruId)       { RawApi DELETE "guru/$smpGuruId" | Out-Null }
 
 # ══════════════════ 14. SAMPLE PER ROLE ══════════════════
 # Rate limit login 5/menit: pastikan jendela menit pertama sudah lewat

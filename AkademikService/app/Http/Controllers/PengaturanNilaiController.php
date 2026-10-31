@@ -58,7 +58,7 @@ class PengaturanNilaiController extends Controller
                 ->where('semester', $request->semester)->first();
             if ($existing) {
                 return $this->response(
-                    "Pengaturan nilai untuk semester {$request->semester} tahun ajaran {$request->tahun_ajaran} sudah ada. Gunakan PATCH untuk mengubah.",
+                    "Pengaturan nilai untuk semester {$request->semester} tahun ajaran {$request->tahun_ajaran} sudah ada. Ubah lewat tombol Edit.",
                     Response::HTTP_CONFLICT
                 );
             }

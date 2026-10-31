@@ -146,7 +146,7 @@ Endpoint di bawah **tidak** memakai Bearer token — melainkan autentikasi **ter
 | POST | `/absensi/scan` | Terminal | Scan kartu masuk (siswa gerbang / guru & karyawan). Resolve UID→subjek via prefix, catat absensi. Idempotent per hari |
 | POST | `/absensi/pin/absen` | Terminal | Absen via NIP+PIN saat lupa kartu (butuh jendela PIN aktif) |
 | POST | `/absensi/pin/atur` | Guru, Karyawan | Pegawai mengatur PIN sendiri (4-6 digit) |
-| POST | `/absensi/pin/buka` | SuperAdmin, Admin | Buka jendela PIN untuk seorang pegawai (time-boxed, sekali pakai) |
+| POST | `/absensi/pin/buka` | SuperAdmin, Admin | Buka jendela PIN untuk seorang pegawai (time-boxed, sekali pakai). `durasi_menit` opsional 1–60 (di luar → **422**, dulu dipangkas diam-diam) |
 
 > Absensi per pelajaran, izin keluar, dan rekap berada di prefix `/akademik/absensi/*` — lihat [AkademikService/README.md](../AkademikService/README.md).
 
@@ -606,6 +606,16 @@ daftar berfoto (1 permintaan daftar + 25 permintaan foto) tidak terputus.
 > 11 grup `api` bawaan tidak memuat throttle kecuali baris itu dipanggil; tanpanya
 > `RateLimiter::for('api')` terdefinisi tapi tak pernah dipakai dan API berjalan
 > tanpa batas. Dijaga Fase 18 di `run-tests.ps1`.
+
+> **Hitungan limiter disimpan di tabel `cache` (`CACHE_STORE=database`) lewat driver
+> pengganti `App\Cache\DatabaseStoreTahanDeadlock`** (dipasang di `AppServiceProvider`).
+> App memuat beberapa request **paralel** per layar; di awal jendela 1 menit request itu
+> serentak menghapus baris kedaluwarsa + `insert ignore` baris baru dan InnoDB memutus
+> salah satunya sebagai korban deadlock → **500 acak** (temuan app 2026-10-31; diuji: 66
+> dari 160). Driver pengganti mengulang operasi yang kena deadlock (maks 5×, jeda acak)
+> → 0 dari 200. **Jangan ganti ke `CACHE_STORE=file` di Windows**: berkas cache yang
+> sedang di-unlink proses lain menolak `fopen` ("Permission denied") → tetap 500 (39 dari
+> 160). `array`/APCu tidak berbagi state antar proses php-cgi → rate limit mati.
 
 Request **tanpa token ke route terproteksi tidak terbatasi**: `$middlewarePriority`
 Laravel menempatkan autentikasi di atas throttle, jadi `auth:api` menolak lebih

@@ -803,6 +803,24 @@ class AkademikController extends Controller
         return [1 => 'X', 2 => 'XI', 3 => 'XII'][(int) $tingkat] ?? (string) $tingkat;
     }
 
+    /**
+     * Cegah injeksi rumus (OWASP "CSV Injection"): sel teks yang diawali = + - @ atau
+     * tab/CR dijalankan sebagai rumus oleh Excel/Sheets — mis. nama siswa
+     * `=HYPERLINK("http://…","klik")`. Diberi awalan petik agar dibaca sebagai teks.
+     * Angka (termasuk negatif) dan "-"/"+" tunggal bukan rumus, jadi dibiarkan.
+     */
+    private function amankanSelCsv($v)
+    {
+        if (!is_string($v) || $v === '' || is_numeric($v)) {
+            return $v;
+        }
+        $awal = $v[0];
+        $bahaya = in_array($awal, ['=', '@', "\t", "\r"], true)
+            || (in_array($awal, ['+', '-'], true) && strlen($v) > 1);
+
+        return $bahaya ? "'" . $v : $v;
+    }
+
     private function exportCsv(array $d, string $namaFile)
     {
         $baris = [];
@@ -831,7 +849,7 @@ class AkademikController extends Controller
         foreach ($baris as $b) {
             // titik koma: default Excel lokal ID. $escape '' (RFC 4180, kutip digandakan)
             // wajib ditulis eksplisit sejak PHP 8.4 — default lama "\\" deprecated.
-            fputcsv($out, $b, ';', '"', '');
+            fputcsv($out, array_map(fn ($v) => $this->amankanSelCsv($v), $b), ';', '"', '');
         }
         rewind($out);
         $isi = stream_get_contents($out);

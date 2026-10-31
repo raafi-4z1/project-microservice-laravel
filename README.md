@@ -684,8 +684,8 @@ Selalu jalankan `run-tests.ps1` sesudahnya. Kalau ada regresi,
 
 ### Testing Otomatis (PowerShell)
 
-Selain Postman, tersedia `run-tests.ps1` — suite end-to-end (**508 asersi**;
-terakhir 504 PASS / 0 FAIL / 1 SKIP — SKIP itu 4 asersi uji terminal yang ikut jalan
+Selain Postman, tersedia `run-tests.ps1` — suite end-to-end (**529 asersi**;
+terakhir 525 PASS / 0 FAIL / 1 SKIP — SKIP itu 4 asersi uji terminal yang ikut jalan
 bila `TEST_TERMINAL_ID/TOKEN` diset) mencakup auth, CRUD semua service, akademik,
 **upload foto asli** (6000×6000 ber-EXIF orientasi, sampai tersimpan tegak 360×480),
 **batas ukuran upload** (3 MB → 422, 9 MB → 413, keduanya JSON — bukan 500),
@@ -699,6 +699,16 @@ cross-service. Kredensial dibaca dari environment variable (tidak ditulis di fil
 
 Tanpa variabel terminal di bawah, ada **satu SKIP yang wajar** — uji scan
 terminal, yang butuh `php artisan terminal:register` manual.
+
+**Data uji tidak menumpuk.** Suite membuat record & akunnya sendiri (data seed tidak
+diubah), menghapusnya di Phase 17 yang berada di blok `finally` — tetap jalan walau suite
+terhenti di tengah (Ctrl+C, error fatal) — dan di awal run (0-G) **menyapu sisa run lama**
+yang sempat lolos (mis. proses dibunuh paksa): kelas `X MIPA 99`, mapel `TST…`/`Uji AS…`,
+karyawan `as.*@sekolah.test`, guru/siswa `Uji Kartu …`, akun `testuser_…`. Polanya sempit
+dan lewat API (soft delete), jadi bisa dipulihkan. Pernah terjadi sebelum ini: 70 residu,
+termasuk 7 akun Admin uji yang masih aktif dengan password yang tertulis di skrip.
+Satu-satunya yang tetap tertinggal: catatan izin keluar milik siswa uji (tidak ada
+endpoint hapus; siswanya sendiri sudah dihapus).
 
 ```powershell
 $env:TEST_ADMIN_PASSWORD = "PasswordSuperAdmin"
@@ -784,7 +794,7 @@ ui-ux/).
 **Urutan kerja (penting):**
 
 1. **Sekali di awal** — buat kerangka project lewat Android Studio **New Project**
-   (Empty Activity/Compose, package `id.sch.sman1tanjung.sim`, minSdk 24, Kotlin
+   (Empty Activity/Compose, package `id.sch.sman1tanjung.sim`, minSdk 26, Kotlin
    DSL) di folder `sim-sekolah-android`. Wizard dipakai karena `gradle-wrapper.jar`
    adalah file biner dan pemilihan versi AGP/Kotlin/Compose paling aman diserahkan
    ke Studio. Pastikan **Run ▶** berhasil sebelum lanjut.

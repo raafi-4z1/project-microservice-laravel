@@ -57,7 +57,7 @@ Base URL: `https://gateway.test/api`
 
 > `by-ids` dipakai Gateway untuk melengkapi `namaLengkap` pada respons akademik/absensi yang hanya berisi id (mis. daftar siswa saat absensi pelajaran, rekap kelas). Menggantikan pola lama "ambil SEMUA siswa lalu petakan" yang mentransfer seluruh tabel hanya untuk mencari puluhan nama — beban turun sebanding jumlah siswa sekolah.
 
-> Tabel `siswas` memiliki kolom absensi: `kartu_uid`, `kartu_status` (`belum_terbit`/`aktif`/`hilang`/`blokir`), `kartu_diterbitkan_at`. Siswa absen dengan kartu (tanpa PIN). Alur lengkap: lihat [Gateway/README.md](../Gateway/README.md) & [AkademikService/README.md](../AkademikService/README.md).
+> Tabel `siswas` memiliki kolom absensi: `kartu_uid`, `kartu_status` (`belum_terbit`/`aktif`/`hilang`/`blokir`), `kartu_diterbitkan_at` — di **respons API** (detail & terbitkan/blokir) bernama `kartuUid`, `kartuStatus`, `kartuDiterbitkanAt` di ketiga service (guru & siswa dulu snake_case, diseragamkan 2026-10-31). Siswa absen dengan kartu (tanpa PIN). Alur lengkap: lihat [Gateway/README.md](../Gateway/README.md) & [AkademikService/README.md](../AkademikService/README.md).
 
 ---
 

@@ -27,9 +27,18 @@ class KaryawanController extends Controller
     }
 
     public function index(Request $request) {
-        return $this->petakanUrlFoto(
+        $response = $this->petakanUrlFoto(
             $this->performRequest($request->method(), "{$this->reqUrl}/all", $request->only(['page', 'per_page', 'search', 'foto']))
         );
+
+        // Sama dengan show(): non-pengelola (Guru, karyawan biasa) hanya field publik —
+        // `kartuStatus` (status kartu absensi) dulu ikut terkirim. `email` tetap ada:
+        // app mengenali "karyawan saya" dari email di daftar ini.
+        if (!auth()->user()->isPengelola()) {
+            return $this->saringDaftar($response, self::KARYAWAN_PUBLIC_FIELDS);
+        }
+
+        return $response;
     }
 
     // Field profil karyawan yang boleh dilihat non-pengelola (Guru dan karyawan
