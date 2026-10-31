@@ -756,9 +756,10 @@ class AkademikController extends Controller
     public function exportRankingAngkatan(Request $request)
     {
         try {
-            $format = strtolower((string) $request->input('format', 'csv'));
+            $format = $request->input('format', 'csv');
+            $format = is_string($format) ? strtolower($format) : '';   // ?format[]= dulu 500
             if (!in_array($format, ['csv', 'pdf'], true)) {
-                return $this->response('format harus csv atau pdf.', Response::HTTP_UNPROCESSABLE_ENTITY);
+                return $this->response('Format harus csv atau pdf.', Response::HTTP_UNPROCESSABLE_ENTITY);
             }
 
             // detail=1 selalu, supaya file memuat rincian per mapel bila diminta
@@ -919,7 +920,7 @@ class AkademikController extends Controller
                 $ta  = $ta  ?: $aktif['data']['tahunAjaran'];
                 $sem = $sem ?: $aktif['data']['semester'];
             }
-            $detail = (string) $request->input('detail', '0') === '1';
+            $detail = $request->boolean('detail');   // (string) array dulu 500
 
             // 1. Kelas pada tingkat (+jurusan) ini
             // Dipaging lewat helper, bukan satu request `per_page` besar: dulu nilainya

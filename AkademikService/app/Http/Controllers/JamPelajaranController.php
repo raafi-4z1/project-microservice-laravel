@@ -22,6 +22,15 @@ class JamPelajaranController extends Controller
 {
     use ApiResponser;
 
+    // Pembanding field lain (after/after_or_equal) hanya bila acuannya string: acuan berupa
+    // array membuat Laravel memanggil createFromFormat/strtotime(array) -> TypeError -> 500.
+    // Acuannya sendiri tetap ditolak 422 oleh aturan formatnya.
+    private function bandingkan(string $acuan, string $aturan)
+    {
+        return \Illuminate\Validation\Rule::when(is_string(request($acuan)), $aturan);
+    }
+
+
     private const TZ = 'Asia/Jakarta';
 
     /**
@@ -73,7 +82,7 @@ class JamPelajaranController extends Controller
             $validate = Validator::make($request->all(), [
                 'ke'          => 'required|integer|min:1|max:10',
                 'jam_mulai'   => 'required|date_format:H:i',
-                'jam_selesai' => 'required|date_format:H:i|after:jam_mulai',
+                'jam_selesai' => ['required', 'date_format:H:i', $this->bandingkan('jam_mulai', 'after:jam_mulai')],
                 'periode_id'  => 'nullable|integer|exists:periode_khusus,id',
                 'hari'        => 'nullable|in:Senin,Selasa,Rabu,Kamis,Jumat,Sabtu',
             ], [

@@ -5,7 +5,9 @@ namespace App\Http\Controllers;
 use Exception;
 use Illuminate\Http\Request;
 use Illuminate\Http\Response;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Validator;
+use App\Models\Nilai;
 use App\Models\PengaturanNilai;
 use App\Traits\ApiResponser;
 
@@ -63,9 +65,15 @@ class PengaturanNilaiController extends Controller
                 );
             }
 
-            $record = PengaturanNilai::create($request->only(['tahun_ajaran', 'semester', 'bobot_harian', 'bobot_uts', 'bobot_uas']));
+            // Nilai semester ini yang sudah terhitung memakai bobot BAWAAN (40/30/30) —
+            // ikut dihitung ulang dengan bobot baru.
+            [$record, $dihitung] = DB::transaction(function () use ($request) {
+                $record = PengaturanNilai::create($request->only(['tahun_ajaran', 'semester', 'bobot_harian', 'bobot_uts', 'bobot_uas']));
+                return [$record, $this->hitungUlangNilaiAkhir($record)];
+            });
 
-            return $this->response("Pengaturan nilai berhasil disimpan.", Response::HTTP_CREATED, $this->toApiArray($record));
+            return $this->response("Pengaturan nilai berhasil disimpan.", Response::HTTP_CREATED,
+                $this->toApiArray($record) + ['nilaiDihitungUlang' => $dihitung]);
         } catch (Exception $e) {
             return $this->response($e->getMessage(), Response::HTTP_INTERNAL_SERVER_ERROR);
         }
@@ -98,12 +106,42 @@ class PengaturanNilaiController extends Controller
                 return $this->response("Total bobot harus 100 (saat ini: {$total}).", Response::HTTP_UNPROCESSABLE_ENTITY);
             }
 
-            $record->update(['bobot_harian' => $bobotHarian, 'bobot_uts' => $bobotUts, 'bobot_uas' => $bobotUas]);
+            // nilai_akhir tersimpan per nilai. Dulu bobot baru hanya berlaku untuk nilai
+            // yang diinput SESUDAHNYA — raport & ranking satu semester jadi campuran dua
+            // rumus tanpa ada yang tahu. Kini semua nilai semester ini dihitung ulang.
+            $dihitung = DB::transaction(function () use ($record, $bobotHarian, $bobotUts, $bobotUas) {
+                $record->update(['bobot_harian' => $bobotHarian, 'bobot_uts' => $bobotUts, 'bobot_uas' => $bobotUas]);
+                return $this->hitungUlangNilaiAkhir($record->fresh());
+            });
 
-            return $this->response("Pengaturan nilai berhasil diperbarui.", Response::HTTP_OK, $this->toApiArray($record->fresh()));
+            return $this->response("Pengaturan nilai berhasil diperbarui.", Response::HTTP_OK,
+                $this->toApiArray($record->fresh()) + ['nilaiDihitungUlang' => $dihitung]);
         } catch (Exception $e) {
             return $this->response($e->getMessage(), Response::HTTP_INTERNAL_SERVER_ERROR);
         }
+    }
+
+    /**
+     * Hitung ulang nilai_akhir semua nilai di semester pengaturan ini (semester dibaca dari
+     * pengampunya, sama dengan saat nilai diinput). Komponen belum lengkap tetap null.
+     * Mengembalikan jumlah nilai yang BERUBAH.
+     */
+    private function hitungUlangNilaiAkhir(PengaturanNilai $p): int
+    {
+        $berubah = 0;
+        Nilai::whereHas('pengampuMapel', fn ($q) => $q->where('tahun_ajaran', $p->tahun_ajaran)->where('semester', $p->semester))
+            ->chunkById(200, function ($daftar) use ($p, &$berubah) {
+                foreach ($daftar as $n) {
+                    $baru = Nilai::hitungAkhir($n->nilai_harian, $n->nilai_uts, $n->nilai_uas,
+                        (int) $p->bobot_harian, (int) $p->bobot_uts, (int) $p->bobot_uas);
+                    if ($baru !== $n->nilai_akhir) {
+                        $n->update(['nilai_akhir' => $baru]);
+                        $berubah++;
+                    }
+                }
+            });
+
+        return $berubah;
     }
 
     private function toApiArray($record): array

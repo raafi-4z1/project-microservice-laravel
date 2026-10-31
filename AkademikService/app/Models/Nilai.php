@@ -54,6 +54,20 @@ class Nilai extends Model
         return empty($terisi) ? null : round(array_sum($terisi) / count($terisi), 2);
     }
 
+    /**
+     * Rumus nilai akhir — SATU-SATUNYA sumber: dipakai saat nilai diinput (NilaiController)
+     * dan saat bobot semester diubah (PengaturanNilaiController menghitung ulang semua
+     * nilai). Dua salinan rumus akan bergeser diam-diam. Komponen kosong -> null.
+     */
+    public static function hitungAkhir(?float $harian, ?float $uts, ?float $uas, int $bobotHarian, int $bobotUts, int $bobotUas): ?float
+    {
+        if ($harian === null || $uts === null || $uas === null) {
+            return null;
+        }
+
+        return round(($harian * $bobotHarian + $uts * $bobotUts + $uas * $bobotUas) / 100, 2);
+    }
+
     public function siswaKelas()
     {
         return $this->belongsTo(SiswaKelas::class);

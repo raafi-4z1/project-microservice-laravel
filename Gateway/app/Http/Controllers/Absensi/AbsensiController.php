@@ -57,7 +57,8 @@ class AbsensiController extends Controller
     {
         try {
             $terminal = $request->attributes->get('terminal');
-            $uid = trim((string) $request->input('kartu_uid'));
+            $uid = $request->input('kartu_uid');
+            $uid = is_string($uid) ? trim($uid) : '';   // array dulu (string)-cast -> 500
 
             if ($uid === '') {
                 return $this->response('UID kartu wajib diisi.', Response::HTTP_UNPROCESSABLE_ENTITY);
@@ -210,20 +211,23 @@ class AbsensiController extends Controller
     public function bukaPinWindow(Request $request)
     {
         try {
-            $tipe     = $request->input('subjek_tipe');
-            $subjekId = (int) $request->input('subjek_id');
-            if (!in_array($tipe, ['guru', 'karyawan'], true) || $subjekId < 1) {
+            $tipe = $request->input('subjek_tipe');
+            if (!in_array($tipe, ['guru', 'karyawan'], true)) {
                 return $this->response('Jenis pegawai (guru/karyawan) dan pegawainya wajib dipilih.', Response::HTTP_UNPROCESSABLE_ENTITY);
             }
 
-            // Dulu di luar 1-60 dipangkas diam-diam (999 -> 201 dengan 60). Samakan dengan
-            // pengaturan absensi untuk field yang sama: tolak 422.
-            $validate = \Illuminate\Support\Facades\Validator::make($request->only('durasi_menit'), [
+            // subjek_id: dulu (int) langsung — (int) dari array APA PUN = 1, sehingga
+            // `subjek_id: [5]` membuka jendela PIN pegawai #1. durasi_menit: dulu di luar
+            // 1-60 dipangkas diam-diam (999 -> 201 dengan 60); samakan dengan pengaturan
+            // absensi untuk field yang sama: tolak 422.
+            $validate = \Illuminate\Support\Facades\Validator::make($request->only('subjek_id', 'durasi_menit'), [
+                'subjek_id'    => 'required|integer|min:1',
                 'durasi_menit' => 'nullable|integer|min:1|max:60',
             ]);
             if ($validate->fails()) {
                 return $this->response($validate->errors()->first(), Response::HTTP_UNPROCESSABLE_ENTITY, $validate->errors());
             }
+            $subjekId = (int) $request->input('subjek_id');
 
             // Validasi pegawai ada di service terkait
             [$baseUri, $secret, $reqUrl, $idKey] = $this->kredensialPegawai($tipe);
@@ -276,11 +280,12 @@ class AbsensiController extends Controller
         try {
             $terminal = $request->attributes->get('terminal');
             $tipe     = $request->input('subjek_tipe');
-            $nip      = trim((string) $request->input('nip'));
-            $pin      = (string) $request->input('pin');
+            // Hanya skalar: (string) array dulu menjadi 500.
+            $nip      = is_scalar($request->input('nip')) ? trim((string) $request->input('nip')) : '';
+            $pin      = is_scalar($request->input('pin')) ? (string) $request->input('pin') : '';
 
             if (!in_array($tipe, ['guru', 'karyawan'], true) || $nip === '' || $pin === '') {
-                return $this->response('subjek_tipe (guru|karyawan), nip, dan pin wajib diisi.', Response::HTTP_UNPROCESSABLE_ENTITY);
+                return $this->response('Jenis pegawai (guru/karyawan), NIP, dan PIN wajib diisi.', Response::HTTP_UNPROCESSABLE_ENTITY);
             }
 
             [$baseUri, $secret, $reqUrl, $idKey] = $this->kredensialPegawai($tipe);

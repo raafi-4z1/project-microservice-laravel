@@ -11,7 +11,7 @@ Klien / Frontend
 ┌─────────────┐
 │   Gateway   │  https://gateway.test
 └─────┬───────┘
-      │ HMAC SHA-256 (X-Timestamp + X-Signature + Body)
+      │ HMAC SHA-256 (X-Timestamp + X-Nonce + X-Signature: method, path & isi)
       ├──────────────► ClassMicroservices  http://classmicroservices.test
       ├──────────────► MapelService        http://mapelservice.test
       ├──────────────► GuruService         http://guruservice.test
@@ -543,10 +543,18 @@ Buka browser dan akses:
 
 Setiap service hanya bisa diakses dari Gateway, bukan langsung dari klien. Mekanismenya:
 
-- Gateway menambahkan header `X-Timestamp` dan `X-Signature` di setiap request ke service
-- Signature mencakup: `HMAC-SHA256(secret, timestamp + body)` — untuk GET, query string ikut di-sign; DELETE menggunakan ID di path
-- Service memverifikasi signature dengan `ACCEPTED_SECRETS`
-- Request lebih dari 5 menit akan ditolak (replay protection)
+- Gateway menambahkan header `X-Timestamp`, `X-Nonce` (acak, sekali pakai), dan `X-Signature`
+  di setiap request ke service (`ConsumeMicroserviceService::performRequest` — satu-satunya penanda tangan).
+- Signature v2 (2026-11-01): `HMAC-SHA256(secret, "{timestamp}\n{nonce}\n{METHOD}\n{path}\n{sha256(isi)}")`
+  — isi = body JSON mentah (POST/PATCH), `http_build_query` query (method lain), atau untuk
+  **multipart**: field (di-trim) + **sha256 tiap berkas**. Dulu hanya `timestamp + body`:
+  method & path tidak ikut (tanda tangan GET tanpa parameter sah juga untuk DELETE di service
+  yang sama) dan multipart ditandatangani kosong (isi & foto bisa diganti).
+- Service (`AuthenticateAccessMiddleware`, identik di keenam service) memverifikasi dengan
+  `ACCEPTED_SECRETS`, menolak timestamp lebih dari **120 detik**, nonce yang sudah pernah dipakai
+  (disimpan di tabel `cache` 5 menit), dan method override (`_method`/`X-HTTP-Method-Override`).
+- **Mengubah format tanda tangan = ubah Gateway dan keenam service bersamaan**; versi campuran
+  ditolak semua (401 "Anda tidak memiliki akses.").
 
 **Nilai `ACCEPTED_SECRETS` di setiap service harus sama persis dengan nilai `*_SERVICE_SECRET` di Gateway yang terhubung.**
 
@@ -684,8 +692,8 @@ Selalu jalankan `run-tests.ps1` sesudahnya. Kalau ada regresi,
 
 ### Testing Otomatis (PowerShell)
 
-Selain Postman, tersedia `run-tests.ps1` — suite end-to-end (**529 asersi**;
-terakhir 525 PASS / 0 FAIL / 1 SKIP — SKIP itu 4 asersi uji terminal yang ikut jalan
+Selain Postman, tersedia `run-tests.ps1` — suite end-to-end (**534 asersi**;
+terakhir 530 PASS / 0 FAIL / 1 SKIP — SKIP itu 4 asersi uji terminal yang ikut jalan
 bila `TEST_TERMINAL_ID/TOKEN` diset) mencakup auth, CRUD semua service, akademik,
 **upload foto asli** (6000×6000 ber-EXIF orientasi, sampai tersimpan tegak 360×480),
 **batas ukuran upload** (3 MB → 422, 9 MB → 413, keduanya JSON — bukan 500),

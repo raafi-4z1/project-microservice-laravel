@@ -161,9 +161,9 @@ class GuruController extends Controller
     {
         try {
             $validate = Validator::make($request->all(), [
-                'idGuru' => 'required|exists:gurus,id',
+                'idGuru' => 'required|integer|exists:gurus,id',
             ], [
-                'idGuru.exists' => "Guru dengan id:{$request->idGuru} tidak ada di database.",
+                'idGuru.exists' => 'Guru dengan id :input tidak ada di database.',
             ]);
 
             if ($validate->fails()) {
@@ -329,11 +329,11 @@ class GuruController extends Controller
     {
         try {
             $validate = Validator::make($request->all(), [
-                'idGuru'             => 'required|exists:gurus,id',
+                'idGuru'             => 'required|integer|exists:gurus,id',
                 // Unik terhadap guru LAIN (termasuk yang terhapus — index DB mencakupnya).
                 // Dulu tanpa cek ini, NIK/NIP milik guru lain lolos lalu jadi 500 duplicate key.
-                'nik'                => ['sometimes', 'nullable', 'digits_between:1,16', \Illuminate\Validation\Rule::unique('gurus', 'nik')->ignore($request->idGuru)],
-                'nip'                => ['sometimes', 'nullable', 'digits_between:1,20', \Illuminate\Validation\Rule::unique('gurus', 'nip')->ignore($request->idGuru)],
+                'nik'                => ['sometimes', 'nullable', 'digits_between:1,16', \Illuminate\Validation\Rule::unique('gurus', 'nik')->ignore(filter_var($request->input('idGuru'), FILTER_VALIDATE_INT) ?: null)],
+                'nip'                => ['sometimes', 'nullable', 'digits_between:1,20', \Illuminate\Validation\Rule::unique('gurus', 'nip')->ignore(filter_var($request->input('idGuru'), FILTER_VALIDATE_INT) ?: null)],
                 'namaLengkap'        => 'sometimes|nullable|string|max:75',
                 'telephone'          => 'sometimes|nullable|digits_between:1,15',
                 'jenisKelamin'       => 'sometimes|in:Laki-Laki,Perempuan',
@@ -358,7 +358,7 @@ class GuruController extends Controller
                 'tahunLulus'         => 'sometimes|nullable|max:7',
                 'pelatihan'          => 'sometimes|nullable|string|max:75',
             ], [
-                'idGuru.exists' => "Guru dengan id:{$request->idGuru} tidak ada di database.",
+                'idGuru.exists' => 'Guru dengan id :input tidak ada di database.',
             ]);
 
             if ($validate->fails()) {
@@ -493,7 +493,7 @@ class GuruController extends Controller
     {
         try {
             $validate = Validator::make(['id' => $id], [
-                'id' => 'required|exists:gurus,id',
+                'id' => 'required|integer|exists:gurus,id',
             ], [
                 'id.exists' => "Guru dengan id:{$id} tidak ada di database.",
             ]);
@@ -580,7 +580,7 @@ class GuruController extends Controller
     {
         try {
             $validate = Validator::make($request->all(), [
-                'idGuru' => 'required|exists:gurus,id',
+                'idGuru' => 'required|integer|exists:gurus,id',
             ]);
             if ($validate->fails()) {
                 return $this->response($validate->errors()->first(), Response::HTTP_UNPROCESSABLE_ENTITY, $validate->errors());
@@ -617,7 +617,7 @@ class GuruController extends Controller
     {
         try {
             $validate = Validator::make($request->all(), [
-                'idGuru' => 'required|exists:gurus,id',
+                'idGuru' => 'required|integer|exists:gurus,id',
                 'status' => 'sometimes|in:hilang,blokir',
             ]);
             if ($validate->fails()) {
@@ -649,7 +649,7 @@ class GuruController extends Controller
     {
         try {
             $validate = Validator::make($request->all(), [
-                'idGuru' => 'required|exists:gurus,id',
+                'idGuru' => 'required|integer|exists:gurus,id',
                 'pin'    => ['required', 'regex:/^\d{4,6}$/'],
             ], [
                 'pin.regex' => 'PIN harus 4-6 digit angka.',

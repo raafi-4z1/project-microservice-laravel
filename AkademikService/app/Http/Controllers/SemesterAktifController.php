@@ -14,6 +14,15 @@ class SemesterAktifController extends Controller
 {
     use ApiResponser;
 
+    // Pembanding field lain (after/after_or_equal) hanya bila acuannya string: acuan berupa
+    // array membuat Laravel memanggil createFromFormat/strtotime(array) -> TypeError -> 500.
+    // Acuannya sendiri tetap ditolak 422 oleh aturan formatnya.
+    private function bandingkan(string $acuan, string $aturan)
+    {
+        return \Illuminate\Validation\Rule::when(is_string(request($acuan)), $aturan);
+    }
+
+
     // GET — semester yang sedang aktif
     public function getAktif()
     {
@@ -38,7 +47,7 @@ class SemesterAktifController extends Controller
                 'tahun_ajaran'   => ['required', 'regex:/^\d{4}\/\d{4}$/'],
                 'semester'       => 'required|in:1,2',
                 'tanggal_mulai'  => 'required|date',
-                'tanggal_selesai' => 'nullable|date|after:tanggal_mulai',
+                'tanggal_selesai' => ['nullable', 'date', $this->bandingkan('tanggal_mulai', 'after:tanggal_mulai')],
             ], [
                 'tahun_ajaran.regex'        => 'Format tahun ajaran harus YYYY/YYYY, contoh: 2024/2025.',
                 'semester.in'               => 'Semester harus 1 atau 2.',

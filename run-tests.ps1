@@ -1469,13 +1469,19 @@ $r = Api POST "akademik/pengaturan-nilai" @{
 }
 Chk "POST pengaturan total=110 (harus 422)" $r 422
 
-# 11-E. PATCH update bobot (normalkan ke 40/30/30 agar kalkulasi nilai prediktabel)
+# 11-E. PATCH update bobot — dengan bobot yang SEDANG berlaku. Dulu dipaksa 40/30/30:
+# pengaturan ini milik semester aktif sungguhan, jadi bobot sekolah tertimpa diam-diam,
+# dan sejak bobot baru menghitung ulang semua nilai_akhir dampaknya merembet ke raport.
+# Tes perhitungan di bawah membaca $activeBobot*, jadi tetap prediktabel.
 $activeBobotH = 40; $activeBobotUts = 30; $activeBobotUas = 30
+if ($existingPN) {
+    $activeBobotH = [int]$existingPN.bobotHarian; $activeBobotUts = [int]$existingPN.bobotUts; $activeBobotUas = [int]$existingPN.bobotUas
+}
 if ($testPengNilaiId) {
     $r = Api PATCH "akademik/pengaturan-nilai/$testPengNilaiId" @{
-        bobot_harian = 40; bobot_uts = 30; bobot_uas = 30
+        bobot_harian = $activeBobotH; bobot_uts = $activeBobotUts; bobot_uas = $activeBobotUas
     }
-    Chk "PATCH /akademik/pengaturan-nilai/{id} (40+30+30=100)" $r 200; if ($script:LAST_CHK) {
+    Chk "PATCH /akademik/pengaturan-nilai/{id} (bobot berlaku)" $r 200; if ($script:LAST_CHK) {
         $activeBobotH   = if ($r.data.bobotHarian) { [int]$r.data.bobotHarian } else { 40 }
         $activeBobotUts = if ($r.data.bobotUts)    { [int]$r.data.bobotUts }    else { 30 }
         $activeBobotUas = if ($r.data.bobotUas)    { [int]$r.data.bobotUas }    else { 30 }
@@ -1553,7 +1559,7 @@ if ($testSiswaKelasId -and $testPengampuId) {
         $r = Api PATCH "akademik/nilai/$testNilaiId" @{ nilai_uas = 90 }
         Chk "PATCH /akademik/nilai/{id} tambah UAS=90" $r 200; if ($script:LAST_CHK) {
             $na  = [double]($r.data.nilaiAkhir)
-            $exp = [math]::Round((80*$activeBobotH + 75*$activeBobotUts + 90*$activeBobotUas) / 100, 2)
+            $exp = [math]::Round(([decimal]80*$activeBobotH + 75*$activeBobotUts + 90*$activeBobotUas) / 100, 2, [MidpointRounding]::AwayFromZero)
             if ([math]::Round($na, 2) -eq $exp) {
                 $script:PASS++; Write-Host "  [PASS] nilai_akhir = $na (expected $exp)" -ForegroundColor Green
             } else {
@@ -1600,6 +1606,36 @@ if ($testSiswaKelasId -and $testPengampuId) {
         Chk "PATCH nilai: alias lama nilai_harian=60" $r 200; if ($script:LAST_CHK) {
             if (@($r.data.ulanganHarian)[0] -eq 60) { $script:PASS++; Write-Host "  [PASS] alias lama masuk ke slot 1" -ForegroundColor Green }
             else { $script:FAIL++; Write-Host "  [FAIL] slot 1 = $(@($r.data.ulanganHarian)[0]) (harap 60)" -ForegroundColor Red }
+        }
+    }
+
+    # Ekspektasi dihitung dengan [decimal] + AwayFromZero = round() PHP. [math]::Round pada
+    # double salah dua kali: bawaannya banker's rounding, dan 79.585 sebagai double adalah
+    # 79.58499… sehingga tetap jadi 79.58 sedangkan server (PHP 8.4) benar 79.59.
+    # 12-D3. Ubah bobot semester -> nilai_akhir yang SUDAH tersimpan ikut dihitung ulang.
+    # Dulu tidak: bobot baru hanya berlaku untuk nilai yang diinput sesudahnya, jadi raport
+    # & ranking satu semester campuran dua rumus. Bobot dipulihkan sesudahnya (dan di
+    # Phase 17 bila suite terhenti di antaranya) — pengaturan ini milik semester aktif.
+    if ($testNilaiId -and $testPengNilaiId) {
+        $script:PULIHKAN_BOBOT = @{ id = $testPengNilaiId; h = $activeBobotH; u = $activeBobotUts; a = $activeBobotUas }
+        $bBaru = if ($activeBobotH -eq 50) { @{ h = 40; u = 30; a = 30 } } else { @{ h = 50; u = 25; a = 25 } }
+        $ambilNilai = { @((Api GET "akademik/nilai/pengampu/$testPengampuId").data | Where-Object { $_.idNilai -eq $testNilaiId })[0] }
+        $r = Api PATCH "akademik/pengaturan-nilai/$testPengNilaiId" @{ bobot_harian = $bBaru.h; bobot_uts = $bBaru.u; bobot_uas = $bBaru.a }
+        Chk "PATCH bobot semester $($bBaru.h)/$($bBaru.u)/$($bBaru.a) (harus 200)" $r 200
+        if ($script:LAST_CHK) {
+            $n   = & $ambilNilai
+            $exp = [math]::Round(([decimal]$n.nilaiHarian * $bBaru.h + [decimal]$n.nilaiUts * $bBaru.u + [decimal]$n.nilaiUas * $bBaru.a) / 100, 2, [MidpointRounding]::AwayFromZero)
+            if ([math]::Round([double]$n.nilaiAkhir, 2) -eq $exp) { $script:PASS++; Write-Host "  [PASS] nilai_akhir tersimpan ikut dihitung ulang: $($n.nilaiAkhir) (dihitungUlang=$($r.data.nilaiDihitungUlang))" -ForegroundColor Green }
+            else { $script:FAIL++; Write-Host "  [FAIL] nilai_akhir tetap $($n.nilaiAkhir) setelah bobot diubah (harap $exp)" -ForegroundColor Red }
+        }
+        $r = Api PATCH "akademik/pengaturan-nilai/$testPengNilaiId" @{ bobot_harian = $activeBobotH; bobot_uts = $activeBobotUts; bobot_uas = $activeBobotUas }
+        Chk "PATCH bobot semester dipulihkan ($activeBobotH/$activeBobotUts/$activeBobotUas)" $r 200
+        if ($script:LAST_CHK) {
+            $script:PULIHKAN_BOBOT = $null
+            $n   = & $ambilNilai
+            $exp = [math]::Round(([decimal]$n.nilaiHarian * $activeBobotH + [decimal]$n.nilaiUts * $activeBobotUts + [decimal]$n.nilaiUas * $activeBobotUas) / 100, 2, [MidpointRounding]::AwayFromZero)
+            if ([math]::Round([double]$n.nilaiAkhir, 2) -eq $exp) { $script:PASS++; Write-Host "  [PASS] nilai_akhir kembali sesuai bobot semula: $($n.nilaiAkhir)" -ForegroundColor Green }
+            else { $script:FAIL++; Write-Host "  [FAIL] nilai_akhir $($n.nilaiAkhir) tak kembali (harap $exp)" -ForegroundColor Red }
         }
     }
 
@@ -2675,6 +2711,50 @@ if ($bocorTotal.Count -eq 0) {
     $script:FAIL++; Write-Host "  [FAIL] Detail internal bocor di: $($bocorTotal -join ' | ')" -ForegroundColor Red
 }
 
+# -- Input rusak (array / terlalu panjang / id non-angka) harus 4xx, BUKAN 500 --
+# Review kode 2026-11-01: 15 jalur seperti ini dibalas 500 — `exists` meloloskan array lalu
+# find(array) meledak, pesan kustom meng-interpolasi "{$request->id}", after_or_equal ke
+# field berupa array, (string)/(int) pada input mentah ((int) array = 1: `subjek_id:[5]`
+# sempat membuka jendela PIN pegawai #1). Diuji sebagai SIFAT: tiap kasus cukup bukan 5xx.
+# Body sengaja tidak valid -> tak ada data yang terbuat.
+$panjang = 'A' * 300
+$rusak = @(
+    ,@('POST',  'register', @{ name = @('x'); email = "rusak.$TS@example.com"; password = 'Rahasia123'; confirm_password = 'Rahasia123'; role = 'Guru' })
+    ,@('POST',  'register', @{ name = $panjang; email = "rusak2.$TS@example.com"; password = 'Rahasia123'; confirm_password = 'Rahasia123'; role = 'Guru' })
+    ,@('POST',  'password', @{ current_password = @('x'); new_password = 'Rahasia124'; confirm_password = 'Rahasia124' })
+    ,@('POST',  'mapel/update', @{ idPelajaran = @(1); keterangan = 'y' })
+    ,@('POST',  'class/update', @{ idKelas = @(1); limitSiswa = 30 })
+    ,@('POST',  'guru/update', @{ idGuru = @(1); nik = '123' })
+    ,@('POST',  'siswa/update', @{ idSiswa = @(1); nisn = '123' })
+    ,@('POST',  'karyawan/update', @{ idKaryawan = @(1); nip = '123' })
+    ,@('POST',  'siswa/kartu/terbitkan', @{ idSiswa = @(1) })
+    ,@('POST',  'guru/kartu/terbitkan', @{ idGuru = @(1) })
+    ,@('POST',  'absensi/pin/buka', @{ subjek_tipe = 'guru'; subjek_id = @(5) })
+    ,@('POST',  'akademik/acara', @{ judul = 'x'; kategori = 'lainnya'; tanggal_mulai = @('2026-11-01'); tanggal_selesai = '2026-11-02' })
+    ,@('POST',  'akademik/periode', @{ nama = 'x'; tahun_ajaran = '2099/2100'; semester = 1; jenis = 'ujian'; berlaku_dari = @('2026-11-01'); berlaku_sampai = '2026-11-02' })
+    ,@('POST',  'akademik/jam', @{ ke = 9; jam_mulai = @('07:00'); jam_selesai = '07:45' })
+    ,@('GET',   'guru?idGuru[]=1', $null)
+    ,@('GET',   'siswa?idSiswa[]=1', $null)
+    ,@('GET',   'karyawan?idKaryawan[]=1', $null)
+    ,@('GET',   'class?idKelas[]=1', $null)
+    ,@('GET',   'mapel?idPelajaran[]=1', $null)
+    ,@('GET',   'akademik/acara?dari[]=2026-10-01&sampai=2026-10-31', $null)
+    ,@('GET',   'akademik/nilai/ranking/angkatan/export?tingkat=1&format[]=csv', $null)
+    ,@('GET',   'akademik/nilai/ranking/angkatan?tingkat=1&detail[]=1', $null)
+    ,@('GET',   'kartu/qr?data[]=x', $null)
+    ,@('GET',   'akademik/kelas/abc/siswa', $null)
+    ,@('GET',   'users/abc', $null)
+)
+$limaRatus = @()
+foreach ($c in $rusak) {
+    $r = if ($c[2]) { Api $c[0] $c[1] $c[2] } else { Api $c[0] $c[1] }
+    if ($r.resCode -ge 500 -or $r.resCode -eq 0) { $limaRatus += "$($c[0]) /$($c[1]) -> $($r.resCode)" }
+    # Bukan error: PIN tak boleh terbuka untuk pegawai lain lewat (int)[5] = 1
+    if ($c[1] -eq 'absensi/pin/buka' -and $r.resCode -eq 201) { $limaRatus += "pin/buka subjek_id:[5] -> 201 (dibuka untuk pegawai #1!)" }
+}
+if ($limaRatus.Count -eq 0) { $script:PASS++; Write-Host "  [PASS] $($rusak.Count) input rusak dibalas 4xx, tak satu pun 500" -ForegroundColor Green }
+else { $script:FAIL++; Write-Host "  [FAIL] input rusak masih 500/salah: $($limaRatus -join ' | ')" -ForegroundColor Red }
+
 # -- Batas dimensi foto: decompression bomb --
 # `max:2048` membatasi ukuran BERKAS, bukan ukuran GAMBAR. PNG warna solid
 # 20000x20000 px terkompresi jadi ratusan KB, lolos batas 2 MB, lalu GD harus
@@ -3705,6 +3785,14 @@ if ($CFG.SkipCleanup) {
             $ok = ($r.resCode -eq 202 -or $r.resCode -eq 200 -or $r.resCode -eq 404)
             if ($ok) { Write-Host "  [CLEAN] DELETE karyawan id=$kid" -ForegroundColor DarkGray }
         }
+    }
+
+    # Bobot nilai semester aktif yang diubah sementara di 12-D3 (bila suite terhenti di antaranya)
+    if ($script:PULIHKAN_BOBOT) {
+        $b = $script:PULIHKAN_BOBOT
+        $r = Api PATCH "akademik/pengaturan-nilai/$($b.id)" @{ bobot_harian = $b.h; bobot_uts = $b.u; bobot_uas = $b.a }
+        if ($r.resCode -eq 200) { Write-Host "  [CLEAN] bobot nilai semester dipulihkan ke $($b.h)/$($b.u)/$($b.a)" -ForegroundColor DarkGray }
+        else { Write-Host "  [WARN] gagal memulihkan bobot nilai ($($r.resCode)) -- set manual ke $($b.h)/$($b.u)/$($b.a)" -ForegroundColor Yellow }
     }
 
     # Guru & siswa uji kartu (Phase 16-A)

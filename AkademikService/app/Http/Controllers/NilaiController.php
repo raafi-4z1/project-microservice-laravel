@@ -82,16 +82,28 @@ class NilaiController extends Controller
                 ),
             ]);
 
+            if (!$existing) {
+                try {
+                    $record = Nilai::create(array_merge([
+                        'siswa_kelas_id'    => $request->siswa_kelas_id,
+                        'pengampu_mapel_id' => $request->pengampu_mapel_id,
+                    ], $data));
+                    $record->load(['siswaKelas', 'pengampuMapel']);
+                } catch (\Illuminate\Database\UniqueConstraintViolationException) {
+                    // Request kembar (ketuk "Simpan" dua kali) menang lebih dulu di antara cek
+                    // di atas dan INSERT ini; indeks unique_nilai_slot menolak baris kedua.
+                    // Perlakukan sebagai update atas baris yang baru saja dibuat itu.
+                    $existing = Nilai::withTrashed()
+                        ->where('siswa_kelas_id', $request->siswa_kelas_id)
+                        ->where('pengampu_mapel_id', $request->pengampu_mapel_id)
+                        ->first();
+                }
+            }
+
             if ($existing) {
                 $existing->restore();
                 $existing->update($data);
                 $record = $existing->fresh(['siswaKelas', 'pengampuMapel']);
-            } else {
-                $record = Nilai::create(array_merge([
-                    'siswa_kelas_id'    => $request->siswa_kelas_id,
-                    'pengampu_mapel_id' => $request->pengampu_mapel_id,
-                ], $data));
-                $record->load(['siswaKelas', 'pengampuMapel']);
             }
 
             return $this->response("Nilai berhasil disimpan.", Response::HTTP_CREATED, $this->toApiArray($record));
@@ -519,7 +531,7 @@ class NilaiController extends Controller
 
             $ta     = $request->tahun_ajaran;
             $sem    = $request->semester;
-            $detail = (string) $request->input('detail', '0') === '1';
+            $detail = $request->boolean('detail');   // (string) array dulu 500
 
             // Mapel (pengampu) yang berlaku per kelas -> penyebut rata-rata
             $pengampuPerKelas = PengampuMapel::whereIn('kelas_id', $kelasIds)
@@ -629,10 +641,8 @@ class NilaiController extends Controller
 
         $bobot = $this->getBobot($tahunAjaran, $semester);
 
-        return round(
-            ($harian * $bobot['bobotHarian'] + $uts * $bobot['bobotUts'] + $uas * $bobot['bobotUas']) / 100,
-            2
-        );
+        return Nilai::hitungAkhir($harian, $uts, $uas,
+            (int) $bobot['bobotHarian'], (int) $bobot['bobotUts'], (int) $bobot['bobotUas']);
     }
 
     // Ambil bobot dari pengaturan_nilai; gunakan default 40/30/30 jika belum dikonfigurasi

@@ -157,9 +157,9 @@ class KaryawanController extends Controller
     {
         try {
             $validate = Validator::make($request->all(), [
-                'idKaryawan' => 'required|exists:karyawans,id',
+                'idKaryawan' => 'required|integer|exists:karyawans,id',
             ], [
-                'idKaryawan.exists' => "Karyawan dengan id:{$request->idKaryawan} tidak ada di database.",
+                'idKaryawan.exists' => 'Karyawan dengan id :input tidak ada di database.',
             ]);
 
             if ($validate->fails()) {
@@ -297,10 +297,10 @@ class KaryawanController extends Controller
     {
         try {
             $validate = Validator::make($request->all(), [
-                'idKaryawan'        => 'required|exists:karyawans,id',
+                'idKaryawan'        => 'required|integer|exists:karyawans,id',
                 // Unik terhadap karyawan LAIN (termasuk yang terhapus — index DB mencakupnya).
                 // Dulu tanpa cek ini, NIP milik karyawan lain lolos lalu jadi 500 duplicate key.
-                'nip'               => ['sometimes', 'nullable', 'string', 'max:20', \Illuminate\Validation\Rule::unique('karyawans', 'nip')->ignore($request->idKaryawan)],
+                'nip'               => ['sometimes', 'nullable', 'string', 'max:20', \Illuminate\Validation\Rule::unique('karyawans', 'nip')->ignore(filter_var($request->input('idKaryawan'), FILTER_VALIDATE_INT) ?: null)],
                 'namaLengkap'       => 'sometimes|nullable|string|max:75',
                 'jabatan'           => 'sometimes|nullable|string|max:50',
                 'isAdminSekolah'    => 'sometimes|boolean',
@@ -314,7 +314,7 @@ class KaryawanController extends Controller
                     'dimensions:min_width=360,min_height=480,max_width=6000,max_height=6000',
                 ],
             ], [
-                'idKaryawan.exists' => "Karyawan dengan id:{$request->idKaryawan} tidak ada di database.",
+                'idKaryawan.exists' => 'Karyawan dengan id :input tidak ada di database.',
             ]);
 
             if ($validate->fails()) {
@@ -414,7 +414,7 @@ class KaryawanController extends Controller
     {
         try {
             $validate = Validator::make(['id' => $id], [
-                'id' => 'required|exists:karyawans,id',
+                'id' => 'required|integer|exists:karyawans,id',
             ], [
                 'id.exists' => "Karyawan dengan id:{$id} tidak ada di database.",
             ]);
@@ -501,7 +501,7 @@ class KaryawanController extends Controller
     {
         try {
             $validate = Validator::make($request->all(), [
-                'idKaryawan' => 'required|exists:karyawans,id',
+                'idKaryawan' => 'required|integer|exists:karyawans,id',
             ]);
             if ($validate->fails()) {
                 return $this->response($validate->errors()->first(), Response::HTTP_UNPROCESSABLE_ENTITY, $validate->errors());
@@ -538,7 +538,7 @@ class KaryawanController extends Controller
     {
         try {
             $validate = Validator::make($request->all(), [
-                'idKaryawan' => 'required|exists:karyawans,id',
+                'idKaryawan' => 'required|integer|exists:karyawans,id',
                 'status'     => 'sometimes|in:hilang,blokir',
             ]);
             if ($validate->fails()) {
@@ -570,7 +570,7 @@ class KaryawanController extends Controller
     {
         try {
             $validate = Validator::make($request->all(), [
-                'idKaryawan' => 'required|exists:karyawans,id',
+                'idKaryawan' => 'required|integer|exists:karyawans,id',
                 'pin'        => ['required', 'regex:/^\d{4,6}$/'],
             ], [
                 'pin.regex' => 'PIN harus 4-6 digit angka.',

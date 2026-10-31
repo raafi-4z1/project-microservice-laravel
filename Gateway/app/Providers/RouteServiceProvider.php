@@ -28,6 +28,14 @@ class RouteServiceProvider extends ServiceProvider
     {
         $this->configureRateLimiting();
 
+        // Id di path hanya angka. Dulu `kelas/abc/siswa` dibalas 200 "kelas id:abc" berisi
+        // kosong (diteruskan apa adanya ke service), dan `/users/terhapus` WAJIB didaftarkan
+        // sebelum `/users/{id}` supaya tak tertelan. Kini non-angka -> 404 JSON.
+        foreach (['id', 'kelas_id', 'siswa_id', 'guru_id', 'mapel_id', 'pengampu_id', 'jadwal_id', 'subjek_id'] as $param) {
+            Route::pattern($param, '[0-9]+');
+        }
+        Route::pattern('subjek_tipe', 'guru|karyawan');
+
         $this->routes(function () {
             // /oauth/token didaftarkan manual karena Passport::ignoreRoutes() aktif.
             // 'throttle:5,1' = 5 request/menit per IP — sama dengan /api/login.

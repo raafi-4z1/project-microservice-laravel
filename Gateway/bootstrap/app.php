@@ -88,6 +88,21 @@ return Application::configure(basePath: dirname(__DIR__))
 
         // 🚫 Fallback untuk semua API exception
         $exceptions->render(function (Throwable $e, Request $request) {
+            // Dua exception yang membawa jawabannya sendiri — dulu ikut jatuh ke 500 di bawah.
+            // Belum ada kode Gateway yang melemparnya, tapi `$request->validate()` / FormRequest
+            // kelak akan langsung 500 tanpa ini.
+            if ($e instanceof \Illuminate\Http\Exceptions\HttpResponseException) {
+                return $e->getResponse();
+            }
+            if ($e instanceof \Illuminate\Validation\ValidationException) {
+                return response()->json([
+                    'resCode'   => 422,
+                    'resPhrase' => 'Unprocessible Entity',   // sama dengan ApiResponser
+                    'resStatus' => 'fail',
+                    'resMsg'    => $e->validator->errors()->first(),
+                    'data'      => $e->errors(),
+                ], 422);
+            }
             // if ($request->is('api/*')) {
                 // resPhrase = frasa HTTP teknis (Inggris, seperti ApiResponser; dipakai
                 // security-tests untuk membedakan Gateway dari service). resMsg = kalimat

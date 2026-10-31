@@ -22,6 +22,15 @@ class PeriodeKhususController extends Controller
 {
     use ApiResponser;
 
+    // Pembanding field lain (after/after_or_equal) hanya bila acuannya string: acuan berupa
+    // array membuat Laravel memanggil createFromFormat/strtotime(array) -> TypeError -> 500.
+    // Acuannya sendiri tetap ditolak 422 oleh aturan formatnya.
+    private function bandingkan(string $acuan, string $aturan)
+    {
+        return \Illuminate\Validation\Rule::when(is_string(request($acuan)), $aturan);
+    }
+
+
     private const TZ = 'Asia/Jakarta';
 
     // POST /akademik/periode
@@ -34,7 +43,7 @@ class PeriodeKhususController extends Controller
                 'semester'       => 'required|in:1,2',
                 'jenis'          => 'required|in:ramadan,ujian,libur,khusus',
                 'berlaku_dari'   => 'required|date',
-                'berlaku_sampai' => 'required|date|after_or_equal:berlaku_dari',
+                'berlaku_sampai' => ['required', 'date', $this->bandingkan('berlaku_dari', 'after_or_equal:berlaku_dari')],
                 'kbm_normal'     => 'nullable|boolean',
                 'keterangan'     => 'nullable|string|max:255',
             ], [

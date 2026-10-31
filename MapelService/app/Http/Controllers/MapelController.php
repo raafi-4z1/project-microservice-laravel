@@ -121,9 +121,9 @@ class MapelController extends Controller
     {
         try {
             $validate = Validator::make($request->all(), [
-                'idPelajaran' => 'required|exists:mapels,id',
+                'idPelajaran' => 'required|integer|exists:mapels,id',
             ], [
-                'idPelajaran.exists' => "Mata Pelajaran dengan id:{$request->idPelajaran} tidak ada di database.",
+                'idPelajaran.exists' => 'Mata Pelajaran dengan id :input tidak ada di database.',
             ]);
 
             if ($validate->fails()) {
@@ -191,9 +191,9 @@ class MapelController extends Controller
         try {
             $this->normalisasiKode($request);
             $validate = Validator::make($request->all(), [
-                'idPelajaran'   => 'required|numeric',
+                'idPelajaran'   => 'required|integer',
                 'kode'          => ['sometimes', 'string', 'max:50',
-                                    Rule::unique('mapels', 'kode')->ignore($request->input('idPelajaran'))],
+                                    Rule::unique('mapels', 'kode')->ignore(filter_var($request->input('idPelajaran'), FILTER_VALIDATE_INT) ?: null)],
                 'namaPelajaran' => 'sometimes|string|max:128',
                 'keterangan'    => 'sometimes|nullable|string|max:255',
             ]);

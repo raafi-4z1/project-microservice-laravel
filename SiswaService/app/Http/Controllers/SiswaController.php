@@ -178,9 +178,9 @@ class SiswaController extends Controller
     {
         try {
             $validate = Validator::make($request->all(), [
-                'idSiswa' => 'required|exists:siswas,id',
+                'idSiswa' => 'required|integer|exists:siswas,id',
             ], [
-                'idSiswa.exists' => "Siswa dengan id:{$request->idSiswa} tidak ada di database.",
+                'idSiswa.exists' => 'Siswa dengan id :input tidak ada di database.',
             ]);
 
             if ($validate->fails()) {
@@ -348,10 +348,10 @@ class SiswaController extends Controller
     {
         try {
             $validate = Validator::make($request->all(), [
-                'idSiswa'      => 'required|exists:siswas,id',
+                'idSiswa'      => 'required|integer|exists:siswas,id',
                 // Unik terhadap siswa LAIN (termasuk yang terhapus — index DB mencakupnya).
                 // Dulu tanpa cek ini, NISN milik siswa lain lolos lalu jadi 500 duplicate key.
-                'nisn'         => ['sometimes', 'nullable', 'digits_between:1,16', \Illuminate\Validation\Rule::unique('siswas', 'nisn')->ignore($request->idSiswa)],
+                'nisn'         => ['sometimes', 'nullable', 'digits_between:1,16', \Illuminate\Validation\Rule::unique('siswas', 'nisn')->ignore(filter_var($request->input('idSiswa'), FILTER_VALIDATE_INT) ?: null)],
                 'namaLengkap'  => 'sometimes|nullable|string|max:75',
                 'telephone'    => 'sometimes|nullable|digits_between:1,15',
                 'jenisKelamin' => 'sometimes|in:Laki-Laki,Perempuan',
@@ -510,7 +510,7 @@ class SiswaController extends Controller
     {
         try {
             $validate = Validator::make(['id' => $id], [
-                'id' => 'required|exists:siswas,id',
+                'id' => 'required|integer|exists:siswas,id',
             ], [
                 'id.exists' => "Siswa dengan id:{$id} tidak ada di database.",
             ]);
@@ -636,7 +636,7 @@ class SiswaController extends Controller
     {
         try {
             $validate = Validator::make($request->all(), [
-                'idSiswa' => 'required|exists:siswas,id',
+                'idSiswa' => 'required|integer|exists:siswas,id',
             ]);
             if ($validate->fails()) {
                 return $this->response($validate->errors()->first(), Response::HTTP_UNPROCESSABLE_ENTITY, $validate->errors());
@@ -673,7 +673,7 @@ class SiswaController extends Controller
     {
         try {
             $validate = Validator::make($request->all(), [
-                'idSiswa' => 'required|exists:siswas,id',
+                'idSiswa' => 'required|integer|exists:siswas,id',
                 'status'  => 'sometimes|in:hilang,blokir',
             ]);
             if ($validate->fails()) {

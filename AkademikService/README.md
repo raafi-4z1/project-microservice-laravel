@@ -215,7 +215,7 @@ Pemetaan slot (`ke`) → jam dinding. Bisa berbeda **per periode** (Ramadan) dan
 |--------|----------|------|------------|
 | GET | `/akademik/pengaturan-nilai` | SuperAdmin, Admin | List pengaturan bobot nilai |
 | POST | `/akademik/pengaturan-nilai` | SuperAdmin, Admin | Buat pengaturan bobot nilai baru |
-| PATCH | `/akademik/pengaturan-nilai/{id}` | SuperAdmin, Admin | Update bobot nilai |
+| PATCH | `/akademik/pengaturan-nilai/{id}` | SuperAdmin, Admin | Update bobot nilai. POST & PATCH **menghitung ulang `nilai_akhir` semua nilai semester itu** (dulu bobot baru hanya berlaku untuk nilai sesudahnya); jumlah yang berubah di `data.nilaiDihitungUlang` |
 
 ### Nilai
 

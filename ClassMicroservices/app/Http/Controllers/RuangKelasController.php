@@ -140,9 +140,9 @@ class RuangKelasController extends Controller
     {
         try {
             $validate = Validator::make($request->all(), [
-                'idKelas' => 'required|exists:ruang_kelas,id',
+                'idKelas' => 'required|integer|exists:ruang_kelas,id',
             ], [
-                'idKelas.exists' => "Ruang kelas dengan id:{$request->idKelas} tidak ada di database.",
+                'idKelas.exists' => 'Ruang kelas dengan id :input tidak ada di database.',
             ]);
 
             if ($validate->fails()) {
@@ -231,7 +231,7 @@ class RuangKelasController extends Controller
             }
 
             $validate = Validator::make($request->all(), [
-                'idKelas'    => 'required',
+                'idKelas'    => 'required|integer',
                 'namaKelas'  => 'sometimes|string|max:25',
                 'noKelas'    => 'sometimes|integer|min:1|max:99',
                 'tingkat'    => 'sometimes|in:1,2,3',
@@ -308,7 +308,7 @@ class RuangKelasController extends Controller
     {
         try {
             $validate = Validator::make(['id' => $id], [
-                'id' => 'required|exists:ruang_kelas,id',
+                'id' => 'required|integer|exists:ruang_kelas,id',
             ], [
                 'id.exists' => "Ruang kelas dengan id:{$id} tidak ada di database.",
             ]);

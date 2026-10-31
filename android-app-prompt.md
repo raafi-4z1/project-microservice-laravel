@@ -532,7 +532,10 @@ untuk keluar dari keadaan itu.
 - **Pengaturan nilai** (SuperAdmin/Admin saja, termasuk GET):
   `GET|POST /akademik/pengaturan-nilai`, `PATCH /akademik/pengaturan-nilai/{id}`
   (bobot_harian + bobot_uts + bobot_uas = 100).
-  Respons: `idPengaturan`, `tahunAjaran`, `semester`, `bobotHarian`, `bobotUts`, `bobotUas`.
+  Respons: `idPengaturan`, `tahunAjaran`, `semester`, `bobotHarian`, `bobotUts`, `bobotUas`,
+  + `nilaiDihitungUlang` (POST/PATCH, 2026-11-01): bobot baru **menghitung ulang** nilai akhir
+  SEMUA nilai semester itu (dulu hanya nilai yang diinput sesudahnya) — muat ulang daftar
+  nilai/raport/ranking setelah menyimpan bobot.
 - **Nilai**: `POST /akademik/nilai` (siswa_kelas_id, pengampu_mapel_id,
   **nilai_harian_1..nilai_harian_5**?, nilai_uts?, nilai_uas? — masing-masing 0–100;
   nilai_akhir dihitung otomatis server), `PATCH|DELETE /akademik/nilai/{id}`,

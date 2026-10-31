@@ -17,10 +17,12 @@ class KartuController extends Controller
      */
     public function qr(Request $request)
     {
-        $data = trim((string) $request->query('data'));
+        // Bukan string (mis. ?data[]=x) -> kosong -> 422; (string) array dulu jadi 500.
+        $data = $request->query('data');
+        $data = is_string($data) ? trim($data) : '';
 
         if ($data === '' || strlen($data) > 64) {
-            return $this->response('Parameter "data" (kartu_uid) wajib, maks 64 karakter.', Response::HTTP_UNPROCESSABLE_ENTITY);
+            return $this->response('UID kartu (parameter data) wajib diisi, maksimal 64 karakter.', Response::HTTP_UNPROCESSABLE_ENTITY);
         }
 
         $facade = \SimpleSoftwareIO\QrCode\Facades\QrCode::class;

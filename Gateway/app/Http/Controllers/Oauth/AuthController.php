@@ -34,11 +34,12 @@ class AuthController extends Controller
                 : self::ADMIN_ALLOWED_ROLES;
 
             $validator = Validator::make($request->all(), [
-                'name'             => 'required',
+                // string|max = lebar kolom: array / >255 karakter dulu jatuh ke MySQL -> 500.
+                'name'             => 'required|string|max:255',
                 // `unique` bawaan ikut menghitung baris terhapus. Di sini yang
                 // menghalangi hanya akun AKTIF — email milik akun terhapus
                 // dipulihkan lewat UserService::create(), bukan ditolak.
-                'email'            => ['required', 'email', \Illuminate\Validation\Rule::unique('users', 'email')->whereNull('deleted_at')],
+                'email'            => ['required', 'string', 'email', 'max:255', \Illuminate\Validation\Rule::unique('users', 'email')->whereNull('deleted_at')],
                 'password'         => ['required', \Illuminate\Validation\Rules\Password::min(8)->letters()->numbers()],
                 'confirm_password' => 'required|same:password',
                 'role'             => ['required', 'in:' . implode(',', $allowedRoles)],
@@ -158,7 +159,9 @@ class AuthController extends Controller
                 $user = Auth::user();
 
                 // Identitas perangkat: satu sesi aktif per device (web, android, dst.)
-                $deviceName = substr(trim((string) $request->input('device_name')), 0, 50) ?: 'web';
+                // Hanya string: (string) array dulu membuat login yang BENAR pun 500.
+                $dn = $request->input('device_name');
+                $deviceName = substr(trim(is_string($dn) ? $dn : ''), 0, 50) ?: 'web';
 
                 // Cabut hanya token dari device yang sama — sesi device lain tetap hidup
                 $user->tokens()
@@ -208,7 +211,8 @@ class AuthController extends Controller
     {
         try {
             $validator = Validator::make($request->all(), [
-                'current_password' => 'required',
+                // string: Hash::check(array) dulu TypeError -> 500
+                'current_password' => 'required|string',
                 'new_password'     => ['required', 'different:current_password', \Illuminate\Validation\Rules\Password::min(8)->letters()->numbers()],
                 'confirm_password' => 'required|same:new_password',
             ]);

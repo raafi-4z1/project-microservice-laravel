@@ -29,7 +29,10 @@ return Application::configure(basePath: dirname(__DIR__))
         $exceptions->render(function (Throwable $e, Request $request) {
             // Validasi punya bentuknya sendiri (422 + daftar error per field);
             // biarkan Laravel yang menanganinya.
-            if ($e instanceof ValidationException) {
+            // HttpResponseException membawa respons jadinya sendiri — dulu ikut dirender
+            // jadi 500 oleh fallback ini.
+            if ($e instanceof ValidationException
+                || $e instanceof \Illuminate\Http\Exceptions\HttpResponseException) {
                 return null;
             }
 

@@ -14,6 +14,15 @@ class AcaraController extends Controller
 {
     use ApiResponser;
 
+    // Pembanding field lain (after/after_or_equal) hanya bila acuannya string: acuan berupa
+    // array membuat Laravel memanggil createFromFormat/strtotime(array) -> TypeError -> 500.
+    // Acuannya sendiri tetap ditolak 422 oleh aturan formatnya.
+    private function bandingkan(string $acuan, string $aturan)
+    {
+        return \Illuminate\Validation\Rule::when(is_string(request($acuan)), $aturan);
+    }
+
+
     /**
      * Periode yang TIDAK boleh ditimpa acara.
      *
@@ -39,7 +48,7 @@ class AcaraController extends Controller
         try {
             $validate = Validator::make($request->all(), [
                 'dari'     => 'required|date_format:Y-m-d',
-                'sampai'   => 'required|date_format:Y-m-d|after_or_equal:dari',
+                'sampai'   => ['required', 'date_format:Y-m-d', $this->bandingkan('dari', 'after_or_equal:dari')],
                 'kategori' => 'sometimes|in:' . implode(',', Acara::KATEGORI),
             ], [
                 'sampai.after_or_equal' => 'Parameter sampai harus >= dari.',
@@ -162,10 +171,11 @@ class AcaraController extends Controller
             'judul'           => "{$wajib}|string|max:150",
             'kategori'        => "{$wajib}|in:" . implode(',', Acara::KATEGORI),
             'tanggal_mulai'   => "{$wajib}|date_format:Y-m-d",
-            'tanggal_selesai' => "{$wajib}|date_format:Y-m-d" . ($parsial ? '' : '|after_or_equal:tanggal_mulai'),
+            'tanggal_selesai' => $parsial ? "{$wajib}|date_format:Y-m-d"
+                : [$wajib, 'date_format:Y-m-d', $this->bandingkan('tanggal_mulai', 'after_or_equal:tanggal_mulai')],
             'seharian'        => 'sometimes|boolean',
             'jam_mulai'       => 'nullable|date_format:H:i',
-            'jam_selesai'     => 'nullable|date_format:H:i|after:jam_mulai',
+            'jam_selesai'     => ['nullable', 'date_format:H:i', $this->bandingkan('jam_mulai', 'after:jam_mulai')],
             'lokasi'          => 'nullable|string|max:100',
             'keterangan'      => 'nullable|string|max:255',
         ];
