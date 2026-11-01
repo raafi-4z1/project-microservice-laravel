@@ -203,7 +203,7 @@ Jangan pakai Hilt/Dagger (bukan multiplatform) — sudah ditetapkan Koin.
 - Login Admin sukses → dashboard placeholder; login password salah → pesan error
   (bukan logout/crash)
 - Kill app → buka lagi → langsung masuk (token tersimpan)
-- Login akun ter-flag (buat guru baru via Postman, login dengan password=email)
+- Login akun ter-flag (buat guru baru via Postman, login dengan `data.passwordAwal` dari respons)
   → dipaksa ke layar ganti password → setelah ganti → masuk normal
 - Login 6x cepat → pesan 429 yang ramah
 

@@ -137,7 +137,7 @@ sendiri. Komponen UI yang dipakai lebih dari satu feature diletakkan di
   credentials."). Semua request lain memakai header
   `Authorization: Bearer {token}`.
 - **Wajib ganti password saat login pertama**: akun guru/siswa dibuat otomatis
-  dengan password default. Jika `data.mustChangePassword == true`, arahkan user
+  dengan password awal ACAK (2026-11-01; dulu = email). Jika `data.mustChangePassword == true`, arahkan user
   ke layar Ganti Password WAJIB (tidak bisa di-skip, back ditahan, hanya tombol
   logout sebagai jalan keluar) sebelum masuk dashboard. Selama flag aktif,
   server memblokir semua endpoint lain dengan 403 +
@@ -410,8 +410,15 @@ untuk keluar dari keadaan itu.
   `email`, `jabatan`, `isAdminSekolah`, `statusKepegawaian`, `foto`.
   Role **Siswa** mendapat **403** (modul Karyawan memang tidak ada di menu siswa).
   Buat field DTO detail nullable.
-- Membuat karyawan otomatis membuat akun user role Karyawan (password default =
-  email, `mustChangePassword=true`), sama seperti Guru/Siswa.
+- Membuat karyawan otomatis membuat akun user role Karyawan (`mustChangePassword=true`),
+  sama seperti Guru/Siswa.
+- **Password awal akun otomatis (Guru/Siswa/Karyawan, sejak 2026-11-01)**: respons 201
+  `POST /guru`, `POST /siswa`, `POST /karyawan` membawa `data.passwordAwal` (10 karakter
+  acak, tanpa huruf/angka yang mirip). **Tampilkan SEKALI** setelah simpan — dialog berisi
+  email + password awal + tombol Salin, dengan peringatan "catat/serahkan sekarang, tidak
+  bisa dilihat lagi". JANGAN simpan ke cache/DataStore/log/crash report. Server tak bisa
+  menampilkannya ulang; hilang/lupa → admin memakai Reset Password (`POST /users/{id}/password`).
+  Dulu password awal = email (bisa diambil alih siapa pun yang tahu emailnya).
 
 ### 5. Akademik (prefix `/akademik`)
 

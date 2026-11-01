@@ -4585,7 +4585,8 @@ Response (HTTP 429):
 
 ### Wajib ganti password saat login pertama (akun auto-created)
 
-Akun guru/siswa yang dibuat otomatis memakai password default dan ditandai
+Akun guru/siswa/karyawan yang dibuat otomatis memakai password awal acak (dikirim sekali
+di respons POST sebagai `passwordAwal`) dan ditandai
 wajib ganti password. Response login-nya `"mustChangePassword": true`, dan
 SEMUA endpoint lain diblokir 403 sampai `POST /password` dilakukan
 (pengecualian: `/password`, `/user`, `/logout`, `/logout-all`).

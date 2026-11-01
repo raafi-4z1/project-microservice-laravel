@@ -9,13 +9,14 @@ use Illuminate\Http\Response;
 use App\Traits\ApiResponser;
 use App\Traits\LogsAudit;
 use App\Traits\SaringPii;
+use App\Traits\SertakanPasswordAwal;
 use App\Services\UserService;
 use App\Http\Controllers\Controller;
 use App\Traits\ConsumeMicroserviceService;
 
 class SiswaController extends Controller
 {
-    use ConsumeMicroserviceService, ApiResponser, LogsAudit, SaringPii;
+    use ConsumeMicroserviceService, ApiResponser, LogsAudit, SaringPii, SertakanPasswordAwal;
     private $userService, $baseUri, $secret, $reqUrl;
 
     public function __construct(UserService $userService)
@@ -115,7 +116,7 @@ class SiswaController extends Controller
             $decode = $this->decode($response);
 
             if (($decode['resCode'] ?? null) === Response::HTTP_CREATED) {
-                $this->userService->create($request->namaLengkap, $request->email, "Siswa");
+                $passwordAwal = $this->userService->create($request->namaLengkap, $request->email, "Siswa");
                 $this->auditLog('created', 'siswa', $decode['data']['idSiswa'] ?? null, [
                     'namaLengkap' => $request->namaLengkap,
                     'email'       => $request->email,
@@ -123,7 +124,8 @@ class SiswaController extends Controller
                 ]);
             }
 
-            return $response;
+            // Password awal hanya ada di respons ini — admin menyerahkannya ke pemilik akun.
+            return isset($passwordAwal) ? $this->denganPasswordAwal($decode, $passwordAwal) : $response;
         } catch (Exception $e) {
             return $this->response($e->getMessage(), Response::HTTP_INTERNAL_SERVER_ERROR);
         }

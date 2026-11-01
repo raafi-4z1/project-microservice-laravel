@@ -162,7 +162,7 @@ Endpoint di bawah **tidak** memakai Bearer token — melainkan autentikasi **ter
 | `password` | ✅ | Password akun |
 | `device_name` | ❌ | Identitas perangkat, contoh: `web` / `android` (default: `web`, maks 50 karakter) |
 
-Response menyertakan `access_token` yang disimpan otomatis ke `{{token}}` oleh Postman, plus field `mustChangePassword` (lihat bagian Password Default di bawah).
+Response menyertakan `access_token` yang disimpan otomatis ke `{{token}}` oleh Postman, plus field `mustChangePassword` (lihat bagian Password Awal di bawah).
 
 ### POST /register
 
@@ -536,7 +536,7 @@ Hapus bersifat **soft delete** — kolom `deleted_at` terisi, data tetap di data
 
 ---
 
-## Password Default & Wajib Ganti Password
+## Password Awal & Wajib Ganti Password
 
 ### Kapan penanda wajib-ganti dinyalakan
 
@@ -546,7 +546,7 @@ Tersebar di beberapa jalur, dan nilainya sengaja berbeda:
 |---|---|---|
 | `POST /register` (akun baru) | **false** | Admin menentukan passwordnya secara eksplisit lalu menyerahkannya |
 | `POST /register` (memulihkan email terhapus) | **false** | Sama dengan di atas — penanda milik pemilik LAMA tidak boleh diwariskan |
-| `POST /guru\|siswa\|karyawan` (`UserService::create`) | **true** | Password diturunkan dari email — praktis publik |
+| `POST /guru\|siswa\|karyawan` (`UserService::create`) | **true** | Password awal acak yang dilihat admin (diserahkan sekali) — pemilik wajib menggantinya |
 | `POST /users/{id}/password` | **true** | Akun milik orang yang sudah ada; kredensial pilihan admin tidak boleh menetap |
 | `POST /users/{id}/restore` dengan `password` | **true** | Sama seperti reset |
 
@@ -558,10 +558,15 @@ Penanda yang diwariskan pernah jadi bug nyata: memulihkan email terhapus tanpa
 menimpa penandanya membuat pemilik baru login sukses lalu tertahan di layar
 ganti-password, padahal admin baru saja menetapkan passwordnya.
 
-Akun guru/siswa dibuat **otomatis** saat data guru/siswa didaftarkan, dengan
-password awal = alamat emailnya sendiri. Karena password default itu mudah
-ditebak, akun tersebut ditandai `must_change_password` dan **wajib mengganti
-password saat login pertama**:
+Akun guru/siswa/karyawan dibuat **otomatis** saat datanya didaftarkan, dengan
+**password awal acak** 10 karakter (huruf + angka, tanpa yang mirip seperti 0/O, 1/l/I),
+dikirim **sekali** di respons `POST /guru|siswa|karyawan` sebagai `data.passwordAwal`
+(header `Cache-Control: no-store`). Admin menyerahkannya ke pemilik akun. Server tidak
+menyimpannya polos, tidak mencatatnya di log/audit, dan tidak bisa menampilkannya lagi —
+hilang/lupa → admin memakai `POST /users/{id}/password`. Sebelum 2026-11-01 password
+awal = email: siapa pun yang tahu email (terlihat semua role di daftar guru/karyawan)
+bisa login lebih dulu, mengganti password, dan mengambil alih akunnya. Akun ini tetap
+ditandai `must_change_password` dan **wajib mengganti password saat login pertama**:
 
 - Response `POST /login` menyertakan `mustChangePassword: true/false`
 - Selama flag masih `true`, semua endpoint diblokir **403** dengan

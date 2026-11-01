@@ -10,10 +10,25 @@ use Illuminate\Support\Facades\Schema;
 class UserService
 {
     /**
-     * Buat user baru.
-     * Password awal = email (agar guru/siswa bisa login pertama kali),
-     * tapi akun ditandai wajib ganti password sebelum bisa mengakses fitur lain.
+     * Huruf & angka tanpa yang mirip (0/O, 1/l/I): password awal dibacakan atau
+     * diketik ulang dari kertas/WA oleh pemiliknya.
      */
+    private const ALFABET_PASSWORD = 'ABCDEFGHJKMNPQRSTUVWXYZabcdefghjkmnpqrstuvwxyz23456789';
+
+    /** Password awal acak (~57 bit), selalu memuat huruf DAN angka. */
+    public static function buatPasswordAwal(int $panjang = 10): string
+    {
+        $maks = strlen(self::ALFABET_PASSWORD) - 1;
+        do {
+            $p = '';
+            for ($i = 0; $i < $panjang; $i++) {
+                $p .= self::ALFABET_PASSWORD[random_int(0, $maks)];
+            }
+        } while (!preg_match('/[A-Za-z]/', $p) || !preg_match('/[0-9]/', $p));
+
+        return $p;
+    }
+
     /**
      * Apakah email sudah dipakai akun yang MASIH AKTIF?
      *
@@ -37,12 +52,24 @@ class UserService
         return User::onlyTrashed()->where('email', $email)->first();
     }
 
-    public function create(string $name, string $email, string $role, bool $isAdminSekolah = false) {
+    /**
+     * Buat (atau pulihkan) akun login untuk record guru/siswa/karyawan baru.
+     *
+     * Password awal ACAK, dikembalikan ke pemanggil untuk diserahkan SEKALI ke admin
+     * (respons `data.passwordAwal`) — tidak disimpan polos, tidak dicatat di log/audit.
+     * Akun tetap wajib ganti password saat login pertama. Dulu password awal = email:
+     * siapa pun yang tahu email (terlihat semua role di daftar guru/karyawan) bisa
+     * login lebih dulu, mengganti password, dan mengambil alih akunnya.
+     *
+     * @return string password awal (polos)
+     */
+    public function create(string $name, string $email, string $role, bool $isAdminSekolah = false): string {
+        $passwordAwal = self::buatPasswordAwal();
         $attributes = [
             'name'     => $name,
             'email'    => $email,
             'role'     => $role,
-            'password' => bcrypt($email),
+            'password' => bcrypt($passwordAwal),
         ];
 
         // Guard: kolom baru — lewati jika migration belum dijalankan
@@ -77,7 +104,7 @@ class UserService
             $terhapus->tokens()->where('revoked', false)->each(fn($t) => $t->revoke());
 
             $this->catatPemulihan($terhapus, $role);
-            return;
+            return $passwordAwal;
         }
 
         $user = User::create($attributes);
@@ -85,6 +112,8 @@ class UserService
         if (!$user) {
             throw new Exception("Gagal membuat user.");
         }
+
+        return $passwordAwal;
     }
 
     /**

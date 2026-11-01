@@ -2912,6 +2912,7 @@ $r = Api-Upload "guru" @{
 } $imgKt -FileMime 'image/jpeg'
 Chk "POST /guru (record uji kartu)" $r 201
 if ($script:LAST_CHK) { $kartuGuruId = $r.data.idGuru; $script:CREATED['guru'] = @($script:CREATED['guru']) + $kartuGuruId }
+$pwAwalGuru = if ($script:LAST_CHK) { "$($r.data.passwordAwal)" } else { '' }
 $r = Api-Upload "siswa" @{
     email = "ks.$uidKt@example.com"; nisn = "38$uidKt"; namaLengkap = "Uji Kartu $TS"; telephone = '081234567890'
     jenisKelamin = 'Laki-Laki'; tempatLahir = 'Tanjung'; tanggalLahir = '2010-01-01'; tanggalMasuk = '2024-07-01'
@@ -2919,7 +2920,28 @@ $r = Api-Upload "siswa" @{
 } $imgKt -FileMime 'image/jpeg'
 Chk "POST /siswa (record uji kartu)" $r 201
 if ($script:LAST_CHK) { $kartuSiswaId = $r.data.idSiswa; $script:CREATED['siswa'] = @($script:CREATED['siswa']) + $kartuSiswaId }
+$pwAwalSiswa = if ($script:LAST_CHK) { "$($r.data.passwordAwal)" } else { '' }
 Remove-Item $imgKt -ErrorAction SilentlyContinue
+
+# 16-A0. Password awal akun otomatis: ACAK & diserahkan sekali lewat respons, bukan email.
+# Dulu password awal = email: siapa pun yang tahu email (terlihat semua role di daftar)
+# bisa login lebih dulu, mengganti password, dan mengambil alih akun.
+foreach ($a in @(
+    @{ label = 'guru';  email = "kt.$uidKt@example.com"; pw = $pwAwalGuru;  ada = $kartuGuruId }
+    @{ label = 'siswa'; email = "ks.$uidKt@example.com"; pw = $pwAwalSiswa; ada = $kartuSiswaId }
+)) {
+    if (-not $a.ada) { continue }
+    if ($a.pw -cmatch '^(?=.*[A-Za-z])(?=.*[2-9])[A-HJ-KM-NP-Za-hj-km-np-z2-9]{10}$') { $script:PASS++; Write-Host "  [PASS] POST /$($a.label) menyertakan passwordAwal acak (10 karakter)" -ForegroundColor Green }
+    else { $script:FAIL++; Write-Host "  [FAIL] passwordAwal $($a.label) tidak ada / formatnya salah: '$($a.pw)'" -ForegroundColor Red; continue }
+    Chk "Login $($a.label) baru dengan email sebagai password (harus 400)" (Api POST "login" @{ email = $a.email; password = $a.email }) 400
+    $lg = Api POST "login" @{ email = $a.email; password = $a.pw; device_name = 'uji-pw-awal' }
+    Chk "Login $($a.label) baru dengan passwordAwal (harus 200)" $lg 200
+    if ($script:LAST_CHK) {
+        if ($lg.data.mustChangePassword -eq $true) { $script:PASS++; Write-Host "  [PASS] akun $($a.label) baru tetap wajib ganti password" -ForegroundColor Green }
+        else { $script:FAIL++; Write-Host "  [FAIL] akun $($a.label) baru TIDAK wajib ganti password" -ForegroundColor Red }
+        Api POST "logout" -Token $lg.data.token | Out-Null
+    }
+}
 
 $siswaKartuUid = $null
 if ($kartuSiswaId) {

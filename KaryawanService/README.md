@@ -58,7 +58,7 @@ Base URL: `https://gateway.test/api`
 
 > Tabel `karyawans` memiliki kolom absensi: `kartu_uid`, `kartu_status` (`belum_terbit`/`aktif`/`hilang`/`blokir`), `kartu_diterbitkan_at` — di **respons API** (detail & terbitkan/blokir) bernama `kartuUid`, `kartuStatus`, `kartuDiterbitkanAt` di ketiga service (guru & siswa dulu snake_case, diseragamkan 2026-10-31), `pin_hash` (hidden). Alur absensi lengkap: lihat [Gateway/README.md](../Gateway/README.md) & [AkademikService/README.md](../AkademikService/README.md).
 
-Saat `POST /karyawan`, Gateway otomatis membuat akun user role `Karyawan` (password default = email → wajib ganti saat login pertama), sama seperti alur Guru/Siswa.
+Saat `POST /karyawan`, Gateway otomatis membuat akun user role `Karyawan` (password awal **acak**, dikirim sekali di respons sebagai `data.passwordAwal` → wajib ganti saat login pertama), sama seperti alur Guru/Siswa.
 
 ---
 
