@@ -147,7 +147,7 @@ diakses lewat IP:
 ```powershell
 cd C:\laragon\etc\ssl\mkcert
 ..\mkcert.exe -cert-file gateway-lan.pem -key-file gateway-lan-key.pem `
-  gateway.test localhost 127.0.0.1 192.168.12.162 192.168.12.173 192.168.12.179 192.168.12.185 192.168.12.186
+  gateway.test localhost 127.0.0.1 192.168.12.162 192.168.12.173 192.168.12.174 192.168.12.179 192.168.12.185 192.168.12.186
 ```
 
 **Pakai nama berkas tetap** (`-cert-file`/`-key-file`), bukan nama bawaan mkcert:
@@ -692,8 +692,8 @@ Selalu jalankan `run-tests.ps1` sesudahnya. Kalau ada regresi,
 
 ### Testing Otomatis (PowerShell)
 
-Selain Postman, tersedia `run-tests.ps1` — suite end-to-end (**542 asersi**;
-terakhir 538 PASS / 0 FAIL / 1 SKIP — SKIP itu 4 asersi uji terminal yang ikut jalan
+Selain Postman, tersedia `run-tests.ps1` — suite end-to-end (**556 asersi**;
+terakhir 552 PASS / 0 FAIL / 1 SKIP — SKIP itu 4 asersi uji terminal yang ikut jalan
 bila `TEST_TERMINAL_ID/TOKEN` diset) mencakup auth, CRUD semua service, akademik,
 **upload foto asli** (6000×6000 ber-EXIF orientasi, sampai tersimpan tegak 360×480),
 **batas ukuran upload** (3 MB → 422, 9 MB → 413, keduanya JSON — bukan 500),
@@ -999,7 +999,11 @@ $env:BACKUP_MODE = "semester"; powershell -ExecutionPolicy Bypass -File backup-d
 ```
 
 Opsi: `$env:BACKUP_DIR` (lokasi backup — idealnya drive/lokasi terpisah),
-`$env:RETENTION_DAYS` (default 14, mode harian saja).
+`$env:RETENTION_DAYS` (default 14, mode harian saja), `$env:MYSQLDUMP` (bila host DB lain).
+
+Skrip memakai `mysqldump` dari instalasi MySQL yang **sedang berjalan** — versi yang lebih tua
+gagal login setelah MySQL di-upgrade. Backup lama hanya dihapus bila **semua** database sukses
+di-dump; baris `[TAHAN]` berarti ada yang gagal dan perlu dicek.
 
 **Jadwalkan backup harian** via Task Scheduler:
 

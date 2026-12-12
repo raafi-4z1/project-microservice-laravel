@@ -851,7 +851,7 @@
                 }
               ]
             },
-            "description": "Ambil daftar semua guru dengan pagination.\n\nParameter opsional `search`: cari di nama, NIP, email, atau jabatan (partial match).\n\nFoto **tidak disertakan** di list untuk menjaga response tetap ringan. Gunakan **GET Guru by ID** untuk mendapatkan foto dalam format base64 WebP.\n\n**`per_page` maksimum 200**, minimum 1, harus numerik — di luar itu **422**, bukan diam-diam dipaksa ke batas. Untuk menemukan satu baris tertentu pakai `?search=` (atau `?role=` di `/users`), jangan `per_page` besar lalu menyaring di klien."
+            "description": "Ambil daftar semua guru dengan pagination.\n\nParameter opsional `search`: cari di nama, NIP, email, atau jabatan (partial match).\n\n**Privasi:** non-pengelola (Guru, Siswa, karyawan biasa) menerima `email` hanya di barisnya sendiri dan tidak bisa mencari lewat email.\n\nFoto **tidak disertakan** di list untuk menjaga response tetap ringan. Gunakan **GET Guru by ID** untuk mendapatkan foto dalam format base64 WebP.\n\n**`per_page` maksimum 200**, minimum 1, harus numerik — di luar itu **422**, bukan diam-diam dipaksa ke batas. Untuk menemukan satu baris tertentu pakai `?search=` (atau `?role=` di `/users`), jangan `per_page` besar lalu menyaring di klien."
           },
           "response": []
         },
@@ -882,7 +882,7 @@
                 }
               ]
             },
-            "description": "Ambil detail lengkap satu guru berdasarkan ID. Foto dikembalikan sebagai base64 WebP.\n\n**Privasi:** untuk semua **non-pengelola** — Guru, Siswa, dan **karyawan biasa** — field pribadi (NIK, alamat, telepon, tanggal lahir, dll.) disaring oleh Gateway. Hanya SuperAdmin/Admin/**Administrator Sekolah** yang menerima profil lengkap.\n\nField publik yang dibalas: `idGuru`, `namaLengkap`, `nip`, `email`, `jabatan`, `statusKepegawaian`, `pendidikanTerakhir`, `foto`."
+            "description": "Ambil detail lengkap satu guru berdasarkan ID. Foto dikembalikan sebagai base64 WebP.\n\n**Privasi:** untuk semua **non-pengelola** — Guru, Siswa, dan **karyawan biasa** — field pribadi (email, NIK, alamat, telepon, tanggal lahir, dll.) disaring oleh Gateway. Hanya SuperAdmin/Admin/**Administrator Sekolah** yang menerima profil lengkap.\n\nField publik yang dibalas: `idGuru`, `namaLengkap`, `nip`, `jabatan`, `statusKepegawaian`, `pendidikanTerakhir`, `foto`."
           },
           "response": []
         },
@@ -1782,7 +1782,7 @@
                 }
               ]
             },
-            "description": "Daftar karyawan (paginasi). Foto tidak disertakan.\n\n**Akses:** SuperAdmin, Admin, Guru, Karyawan (termasuk Administrator Sekolah). Siswa **403** (sama dengan detail). Non-pengelola (Guru, karyawan biasa) menerima field publik saja — tanpa `kartuStatus`; `email` tetap ada.\n\n**`per_page` maksimum 200**, minimum 1, harus numerik — di luar itu **422**, bukan diam-diam dipaksa ke batas. Untuk menemukan satu baris tertentu pakai `?search=` (atau `?role=` di `/users`), jangan `per_page` besar lalu menyaring di klien."
+            "description": "Daftar karyawan (paginasi). Foto tidak disertakan.\n\n**Akses:** SuperAdmin, Admin, Guru, Karyawan (termasuk Administrator Sekolah). Siswa **403** (sama dengan detail). Non-pengelola (Guru, karyawan biasa) menerima field publik saja — tanpa `kartuStatus`, dan `email` hanya di baris miliknya sendiri.\n\n**`per_page` maksimum 200**, minimum 1, harus numerik — di luar itu **422**, bukan diam-diam dipaksa ke batas. Untuk menemukan satu baris tertentu pakai `?search=` (atau `?role=` di `/users`), jangan `per_page` besar lalu menyaring di klien."
           },
           "response": []
         },
@@ -1813,7 +1813,7 @@
                 }
               ]
             },
-            "description": "Detail karyawan.\n\n**Akses:** SuperAdmin, Admin, Administrator Sekolah, Guru, Karyawan. Role Siswa mendapat 403.\n\n**Privasi:** semua **non-pengelola** — Guru dan **karyawan biasa** — hanya melihat field publik: `idKaryawan`, `namaLengkap`, `nip`, `email`, `jabatan`, `isAdminSekolah`, `statusKepegawaian`, `foto`. Alamat dan `noTelp` hanya untuk SuperAdmin/Admin/**Administrator Sekolah**."
+            "description": "Detail karyawan.\n\n**Akses:** SuperAdmin, Admin, Administrator Sekolah, Guru, Karyawan. Role Siswa mendapat 403.\n\n**Privasi:** semua **non-pengelola** — Guru dan **karyawan biasa** — hanya melihat field publik: `idKaryawan`, `namaLengkap`, `nip`, `jabatan`, `isAdminSekolah`, `statusKepegawaian`, `foto`. Alamat dan `noTelp` hanya untuk SuperAdmin/Admin/**Administrator Sekolah**."
           },
           "response": []
         },
@@ -2606,7 +2606,7 @@
                     "aktif"
                   ]
                 },
-                "description": "Set semester aktif baru. Semester sebelumnya otomatis ditutup (`is_aktif = false`) dalam satu DB transaction.\n\n**Akses:** SuperAdmin, Admin, Administrator Sekolah — dibuka untuk TU atas permintaan sekolah (pergantian semester memang pekerjaan TU). Guru & karyawan biasa **403**.\n\n**Field:**\n- `tahun_ajaran` (wajib) – format `YYYY/YYYY`, contoh: `2024/2025`\n- `semester` (wajib) – `1` atau `2`\n- `tanggal_mulai` (wajib) – format `YYYY-MM-DD`\n- `tanggal_selesai` (wajib) – format `YYYY-MM-DD`, harus setelah `tanggal_mulai`\n\n**Catatan:** Hanya satu semester yang bisa aktif di waktu yang sama."
+                "description": "Set semester aktif baru. Semester sebelumnya otomatis ditutup (`is_aktif = false`) dalam satu DB transaction. Semester baru → **201**; semester yang sudah pernah ada dihidupkan lagi di baris yang sama → **200**.\n\n**Akses:** SuperAdmin, Admin, Administrator Sekolah — dibuka untuk TU atas permintaan sekolah (pergantian semester memang pekerjaan TU). Guru & karyawan biasa **403**.\n\n**Field:**\n- `tahun_ajaran` (wajib) – format `YYYY/YYYY`, contoh: `2024/2025`\n- `semester` (wajib) – `1` atau `2`\n- `tanggal_mulai` (wajib) – format `YYYY-MM-DD`\n- `tanggal_selesai` (wajib) – format `YYYY-MM-DD`, harus setelah `tanggal_mulai`\n\n**Catatan:** Hanya satu semester yang bisa aktif di waktu yang sama."
               },
               "response": []
             },
@@ -3840,7 +3840,7 @@
                     }
                   ]
                 },
-                "description": "Ambil jadwal aktif untuk satu siswa berdasarkan kelas yang sedang diikuti.\n\n**Akses:** Semua role.\n\nGanti 1 di URL dengan ID siswa. Filter tahun_ajaran dan semester opsional.\n\n**`pukul` mengikuti tanggal:** kirim query `tanggal` untuk melihat jam yang berlaku pada tanggal itu (ikut periode khusus & hari). Tanpa `tanggal` = hari ini WIB."
+                "description": "Ambil jadwal aktif untuk satu siswa berdasarkan kelas yang sedang diikuti.\n\n**Akses:** SuperAdmin, Admin, Administrator Sekolah; Siswa hanya id miliknya sendiri (lain **403**). Guru & karyawan biasa **403**.\n\nGanti 1 di URL dengan ID siswa. Filter tahun_ajaran dan semester opsional.\n\n**`pukul` mengikuti tanggal:** kirim query `tanggal` untuk melihat jam yang berlaku pada tanggal itu (ikut periode khusus & hari). Tanpa `tanggal` = hari ini WIB."
               },
               "response": []
             }

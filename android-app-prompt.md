@@ -105,16 +105,16 @@ sendiri. Komponen UI yang dipakai lebih dari satu feature diletakkan di
 ## Backend / API
 
 - Satu base URL Gateway. Untuk deployment ini backend ada di SERVER LAN, bukan PC
-  dev, jadi debug default = `https://192.168.12.173/api` per 2026-10-31 (HP fisik &
+  dev, jadi debug default = `https://192.168.12.174/api` per 2026-12-12 (HP fisik &
   emulator sama-sama menjangkaunya di LAN). **IP-nya dari DHCP dan sudah berpindah**
-  (`.185` → `.173` → `.162` → `.179` → `.173` → `.179` → `.173`), jadi base URL WAJIB configurable via
+  (`.185` → `.173` → `.162` → `.179` → `.173` → `.179` → `.173` → `.174`), jadi base URL WAJIB configurable via
   BuildConfig/setting — jangan dipatok. Sediakan opsi trust-all HANYA untuk build
   debug.
   **DUA masalah TLS terpisah — sering tertukar:**
   1. *Hostname mismatch*: app menembak IP yang tidak tercantum di sertifikat
      → `SSLPeerUnverifiedException: Hostname 192.168.12.x not verified`.
      **Sudah diselesaikan di server:** sertifikat kini memuat `gateway.test`,
-     `localhost`, `127.0.0.1`, `192.168.12.173`, `.162`, `.179`, `.185`, `.186`. Masalah ini
+     `localhost`, `127.0.0.1`, `192.168.12.174`, `.173`, `.162`, `.179`, `.185`, `.186`. Masalah ini
      hanya muncul lagi kalau DHCP memberi IP **baru** di luar daftar itu — backend
      lalu harus menerbitkan ulang sertifikatnya (`mkcert gateway.test <IP>`).
      Mematikan hostname verification di build debug (OkHttp:
@@ -352,14 +352,17 @@ untuk keluar dari keadaan itu.
   Batas atas ini ada untuk mencegah *decompression bomb*: berkas kecil tapi
   dimensinya raksasa akan menghabiskan memori server saat di-decode.
   Foto pada respons detail berupa string `data:image/webp;base64,...` — render dengan Coil.
-- **Respons list**: `idGuru`, `namaLengkap`, `nip`, `email`, `jabatan`, `statusKepegawaian`
+- **Respons list**: `idGuru`, `namaLengkap`, `nip`, `jabatan`, `statusKepegawaian`, dan `email`
+  **hanya untuk pengelola** — non-pengelola (Guru, Siswa, karyawan biasa) menerima `email`
+  cuma di **barisnya sendiri** (2026-12-12; pakai itu untuk mengenali "guru saya"). Field
+  `email` tidak dikirim sama sekali di baris lain → DTO wajib nullable.
 - **Respons detail — bergantung role!** Hanya **pengelola** (SuperAdmin, Admin,
   **Administrator Sekolah**) menerima profil lengkap (tambah: `nik`, `telephone`,
   `jenisKelamin`, `tempatLahir`, `tanggalLahir`, `alamat`, `agama`,
   `statusPernikahan`, `tanggalMasuk`, `pendidikanTerakhir`, `jurusan`,
   `universitas`, `tahunLulus`, `nomorSKPengangkatan`, `nomorSertifikasi`,
   `pelatihan`, `foto`). Semua viewer lain — **Guru, Siswa, dan karyawan biasa** —
-  menerima HANYA: `idGuru`, `namaLengkap`, `nip`, `email`, `jabatan`,
+  menerima HANYA (tanpa `email` sejak 2026-12-12): `idGuru`, `namaLengkap`, `nip`, `jabatan`,
   `statusKepegawaian`, `pendidikanTerakhir`, `foto`. Buat SEMUA field DTO detail
   nullable; field yang disaring **tidak dikirim sama sekali**, dan DTO
   non-nullable akan melempar `MissingFieldException` (layar blank, bukan kosong).
@@ -399,7 +402,8 @@ untuk keluar dari keadaan itu.
   `DELETE /karyawan/{id}`
 - Field tambah (multipart): email, nip, namaLengkap, jabatan (wajib); opsional:
   statusKepegawaian, jenisKelamin (Laki-Laki|Perempuan), noTelp, alamat, foto.
-- **Respons list**: `idKaryawan`, `namaLengkap`, `nip`, `email`, `jabatan`, `statusKepegawaian`
+- **Respons list**: `idKaryawan`, `namaLengkap`, `nip`, `jabatan`, `statusKepegawaian`, dan
+  `email` dengan aturan yang sama seperti Guru (pengelola, atau baris milik sendiri)
   (+ `isAdminSekolah`; + `kartuStatus` **hanya untuk pengelola** — Guru & karyawan biasa
   menerima field publik saja sejak 2026-10-31). `GET /karyawan/all` & `/karyawan/nama`:
   Siswa **403** (dulu terbuka) — perlakukan sebagai "tak berhak → kosong".
@@ -407,7 +411,7 @@ untuk keluar dari keadaan itu.
   **Administrator Sekolah**) menerima profil lengkap (tambah: `jenisKelamin`,
   `noTelp`, `alamat`, `kartuUid`, `kartuStatus`, `foto`). **Guru dan karyawan
   biasa** hanya menerima field publik: `idKaryawan`, `namaLengkap`, `nip`,
-  `email`, `jabatan`, `isAdminSekolah`, `statusKepegawaian`, `foto`.
+  `jabatan`, `isAdminSekolah`, `statusKepegawaian`, `foto`.
   Role **Siswa** mendapat **403** (modul Karyawan memang tidak ada di menu siswa).
   Buat field DTO detail nullable.
 - Membuat karyawan otomatis membuat akun user role Karyawan (`mustChangePassword=true`),
@@ -453,7 +457,10 @@ untuk keluar dari keadaan itu.
   Untuk mencari satu baris tertentu pakai `?search=` atau `?role=`, jangan
   `per_page` besar lalu menyaring di klien.
 - **Semester**: `GET /akademik/semester/aktif`, `GET /akademik/semester/riwayat`,
-  `POST /akademik/semester/aktif` (tahun_ajaran "YYYY/YYYY", semester 1|2, tanggal_mulai).
+  `POST /akademik/semester/aktif` (tahun_ajaran "YYYY/YYYY", semester 1|2, tanggal_mulai,
+  tanggal_selesai?). Semester baru → 201; semester lama dihidupkan lagi di baris yang sama
+  → **200** (2026-12-13), jadi riwayat tak lagi berulang. `tanggal_selesai` tidak dikirim =
+  tanggal tersimpan dipertahankan; `null` = dikosongkan.
   Respons: `idSemesterAktif`, `tahunAjaran`, `semester`, `tanggalMulai`,
   `tanggalSelesai`, `isAktif`. Ambil semester aktif sekali saat app start dan
   pakai sebagai default `tahun_ajaran`/`semester` di semua layar akademik.
@@ -523,7 +530,8 @@ untuk keluar dari keadaan itu.
   bentrok kelas/guru). Jam selesai **inklusif**: `jam_selesai` = `jam_mulai` sah
   (1 JP, mis. BK/Mulok); hanya jam selesai *sebelum* jam mulai yang 422.
   `PATCH|DELETE /akademik/jadwal/{id}`,
-  `GET /akademik/jadwal/kelas/{id}`, `/jadwal/guru/{id}`, `/jadwal/siswa/{id}`,
+  `GET /akademik/jadwal/kelas/{id}`, `/jadwal/guru/{id}`, `/jadwal/siswa/{id}` (pengelola;
+  **Siswa hanya id miliknya**, Guru & karyawan biasa 403 — 2026-12-12),
   `/jadwal/pengampu/{id}`, plus varian `/riwayat` (SuperAdmin/Admin).
   Respons: `idJadwal`, `pengampuMapelId`, `guruId`, `mapelId`, `kelasId`,
   `tahunAjaran`, `semester`, `hari`, `jamMulaiId`, `jamSelesaiId`, `keMulai`,
@@ -746,7 +754,7 @@ perangkat terminal, di-set sekali saat setup kiosk). Body pakai snake_case.
   infinite scroll / load-more berdasarkan `current_page < last_page`.
 - **Search**: endpoint list mendukung query param `search` (partial match,
   maks 100 karakter, bisa digabung `page`/`per_page`):
-  `/guru/all?search=` (nama/NIP/email/jabatan), `/siswa/all?search=` (nama/NISN),
+  `/guru/all?search=` (nama/NIP/jabatan; email hanya untuk pengelola), `/siswa/all?search=` (nama/NISN),
   `/mapel/all?search=` (kode/nama pelajaran), `/class/all?search=`
   (nama kelas/jurusan), `/users?search=` (nama/email, juga ada filter `role`).
   Buat search bar dengan debounce (~400ms) yang mengirim `search` sebagai query

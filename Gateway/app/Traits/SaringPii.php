@@ -41,9 +41,7 @@ trait SaringPii
             return $response;
         }
 
-        $emailSendiri = auth()->user()->email ?? null;
-        $emailRecord  = $decode['data']['email'] ?? null;
-        if ($emailSendiri !== null && $emailRecord !== null && hash_equals((string) $emailSendiri, (string) $emailRecord)) {
+        if ($this->milikPemanggil($decode['data'])) {
             return $response;
         }
 
@@ -62,8 +60,11 @@ trait SaringPii
      *
      * @param  \Illuminate\Http\Response  $response
      * @param  list<string>              $fields
+     * @param  list<string>              $tambahanMilikSendiri  field yang tetap dikirim HANYA di
+     *                                   baris milik pemanggil (mis. `email`: app mengenali
+     *                                   "guru/karyawan saya" dari situ)
      */
-    protected function saringDaftar($response, array $fields)
+    protected function saringDaftar($response, array $fields, array $tambahanMilikSendiri = [])
     {
         $decode = $this->decodeUntukSaring($response);
 
@@ -71,14 +72,33 @@ trait SaringPii
             return $response;
         }
 
-        $flip = array_flip($fields);
+        $flip        = array_flip($fields);
+        $flipSendiri = $flip + array_flip($tambahanMilikSendiri);
         $data = $decode['data'];
         $data['data'] = array_map(
-            fn($baris) => is_array($baris) ? array_intersect_key($baris, $flip) : $baris,
+            fn($baris) => is_array($baris)
+                ? array_intersect_key($baris, $this->milikPemanggil($baris) ? $flipSendiri : $flip)
+                : $baris,
             $data['data']
         );
 
         return $this->response($decode['resMsg'] ?? 'OK', Response::HTTP_OK, $data);
+    }
+
+    /**
+     * Apakah record ini milik akun yang sedang login? Dicocokkan lewat email pada payload
+     * SERVICE vs email di token — bukan id kiriman klien. Tak peka huruf besar/spasi tepi,
+     * sama dengan app dan dengan indeks unik email di MySQL.
+     */
+    private function milikPemanggil(array $record): bool
+    {
+        $akun   = auth()->user()->email ?? null;
+        $pemilik = $record['email'] ?? null;
+        if (!is_string($akun) || !is_string($pemilik) || trim($pemilik) === '') {
+            return false;
+        }
+
+        return mb_strtolower(trim($akun)) === mb_strtolower(trim($pemilik));
     }
 
     /**

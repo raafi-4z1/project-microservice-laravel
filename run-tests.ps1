@@ -945,6 +945,27 @@ Chk "GET /akademik/semester/aktif" $r 200; if ($script:LAST_CHK) {
 # 6-B. GET riwayat semester
 $r = Api GET "akademik/semester/riwayat"
 Chk "GET /akademik/semester/riwayat" $r 200
+$riwayatSem = @($r.data)
+$dobel = @($riwayatSem | Group-Object { "$($_.tahunAjaran)-$($_.semester)" } | Where-Object { $_.Count -gt 1 } | ForEach-Object { $_.Name })
+if ($dobel.Count -eq 0) { $script:PASS++; Write-Host "  [PASS] riwayat semester: satu baris per tahun ajaran + semester" -ForegroundColor Green }
+else { $script:FAIL++; Write-Host "  [FAIL] riwayat semester dobel: $($dobel -join ', ')" -ForegroundColor Red }
+
+# Mengaktifkan ulang semester yang sudah ada menghidupkan baris lamanya (200), bukan INSERT
+# (temuan app 2026-12-12). Diuji pada semester yang MEMANG aktif dengan tanggal yang sama,
+# jadi semester sekolah tidak berubah.
+$semA = @($riwayatSem | Where-Object { $_.isAktif })[0]
+if ($semA) {
+    # API mengirim tanggal sebagai UTC (2025-01-05T17:00Z = 2025-01-06 WIB)
+    $mulaiWib = ([DateTimeOffset]::Parse("$($semA.tanggalMulai)", [Globalization.CultureInfo]::InvariantCulture)).ToOffset([TimeSpan]::FromHours(7)).ToString('yyyy-MM-dd')
+    $r = Api POST "akademik/semester/aktif" @{ tahun_ajaran = $semA.tahunAjaran; semester = [int]$semA.semester; tanggal_mulai = $mulaiWib }
+    Chk "POST /semester/aktif semester yang sudah ada (harus 200, bukan 201)" $r 200
+    $sesudahSem = @((Api GET "akademik/semester/riwayat").data)
+    $aktifKini  = @($sesudahSem | Where-Object { $_.isAktif })
+    if ($sesudahSem.Count -eq $riwayatSem.Count -and $aktifKini.Count -eq 1 -and $aktifKini[0].idSemesterAktif -eq $semA.idSemesterAktif `
+        -and $aktifKini[0].tanggalMulai -eq $semA.tanggalMulai -and $aktifKini[0].tanggalSelesai -eq $semA.tanggalSelesai) {
+        $script:PASS++; Write-Host "  [PASS] aktifkan ulang memakai baris yang sama (id=$($semA.idSemesterAktif)), tanggal tak bergeser" -ForegroundColor Green
+    } else { $script:FAIL++; Write-Host "  [FAIL] aktifkan ulang mengubah riwayat: $($riwayatSem.Count) -> $($sesudahSem.Count) baris, aktif id=$($aktifKini.idSemesterAktif -join ',')" -ForegroundColor Red }
+} else { Skip "Aktifkan ulang semester" "tidak ada semester aktif" }
 
 # 6-C. POST validasi: tanggal_mulai wajib → 422
 $r = Api POST "akademik/semester/aktif" @{ tahun_ajaran = $tahun; semester = [int]$semester }
@@ -2356,9 +2377,9 @@ if ($asTU -and $asBiasa) {
         Chk "Karyawan biasa -> /guru?idGuru=$guruId (harus 200)" $r 200; if ($script:LAST_CHK) {
             $d = $r.data
             $adaPublik = ($null -ne $d.namaLengkap)
-            $tanpaPii  = ($null -eq $d.nik -and $null -eq $d.alamat -and $null -eq $d.telephone -and $null -eq $d.tanggalLahir)
-            if ($adaPublik -and $tanpaPii) { $script:PASS++; Write-Host "  [PASS] PII guru tersaring untuk karyawan biasa" -ForegroundColor Green }
-            else { $script:FAIL++; Write-Host "  [FAIL] PII guru BOCOR ke karyawan biasa (nik=$($d.nik) alamat=$($d.alamat) telp=$($d.telephone) lahir=$($d.tanggalLahir))" -ForegroundColor Red }
+            $tanpaPii  = ($null -eq $d.nik -and $null -eq $d.alamat -and $null -eq $d.telephone -and $null -eq $d.tanggalLahir -and $null -eq $d.email)
+            if ($adaPublik -and $tanpaPii) { $script:PASS++; Write-Host "  [PASS] PII guru (termasuk email) tersaring untuk karyawan biasa" -ForegroundColor Green }
+            else { $script:FAIL++; Write-Host "  [FAIL] PII guru BOCOR ke karyawan biasa (email=$($d.email) nik=$($d.nik) alamat=$($d.alamat) telp=$($d.telephone) lahir=$($d.tanggalLahir))" -ForegroundColor Red }
         }
 
         $r = Api GET "guru`?idGuru=$guruId" -Token $asTU.tok
@@ -2376,7 +2397,7 @@ if ($asTU -and $asBiasa) {
     $r = Api GET "karyawan`?idKaryawan=$($asTU.kid)" -Token $asBiasa.tok
     Chk "Karyawan biasa -> /karyawan?idKaryawan= (harus 200)" $r 200; if ($script:LAST_CHK) {
         $keys = $r.data.PSObject.Properties.Name
-        if (($keys -notcontains 'alamat') -and ($keys -notcontains 'noTelp')) { $script:PASS++; Write-Host "  [PASS] PII karyawan tersaring untuk karyawan biasa" -ForegroundColor Green }
+        if (($keys -notcontains 'alamat') -and ($keys -notcontains 'noTelp') -and ($keys -notcontains 'email')) { $script:PASS++; Write-Host "  [PASS] PII karyawan tersaring untuk karyawan biasa" -ForegroundColor Green }
         else { $script:FAIL++; Write-Host "  [FAIL] PII karyawan BOCOR ke karyawan biasa — key: $($keys -join ',')" -ForegroundColor Red }
     }
 
@@ -2404,14 +2425,55 @@ if ($asTU -and $asBiasa) {
         Chk "Karyawan biasa -> GET /$ep (tetap 200, info sekolah)" $r 200
     }
 
-    # Daftar karyawan disaring seperti detailnya (temuan app 2026-10-31): non-pengelola
-    # tanpa status kartu absensi; `email` WAJIB tetap (app mengenali "karyawan saya" dari situ).
-    $r = Api GET "karyawan/all`?per_page=5" -Token $asBiasa.tok
-    if ($r.resCode -eq 200 -and @($r.data.data).Count -gt 0) {
-        $kunci = @($r.data.data)[0].PSObject.Properties.Name
-        if (($kunci -contains 'email') -and ($kunci -notcontains 'kartuStatus')) { $script:PASS++; Write-Host "  [PASS] karyawan/all untuk karyawan biasa: ada email, tanpa kartuStatus" -ForegroundColor Green }
-        else { $script:FAIL++; Write-Host "  [FAIL] karyawan/all untuk karyawan biasa tak tersaring — key: $($kunci -join ',')" -ForegroundColor Red }
-    } else { Skip "karyawan/all tersaring (karyawan biasa)" "resCode=$($r.resCode)" }
+    # Daftar pegawai untuk non-pengelola: identitas saja (keputusan 2026-12-12). `email` hanya
+    # di baris MILIK SENDIRI — app mengenali "guru/karyawan saya" dari situ, jadi baris itu
+    # wajib ada; email orang lain (dan kartuStatus) tidak boleh ikut.
+    $emailGuruLogin = if ($rGuru.resCode -eq 200) { "$($rGuru.data.email)" } else { '' }
+    foreach ($u in @(
+        @{ siapa = 'karyawan biasa'; ep = 'karyawan/all'; tok = $asBiasa.tok; milik = $emailBiasa }
+        @{ siapa = 'karyawan biasa'; ep = 'guru/all';     tok = $asBiasa.tok; milik = '' }
+        @{ siapa = 'guru';           ep = 'guru/all';     tok = $guruTok;     milik = $emailGuruLogin }
+        @{ siapa = 'guru';           ep = 'karyawan/all'; tok = $guruTok;     milik = '' }
+        @{ siapa = 'siswa';          ep = 'guru/all';     tok = $siswaTok;    milik = '' }
+    )) {
+        if (-not $u.tok) { Skip "$($u.ep) tanpa email ($($u.siapa))" "token tidak tersedia"; continue }
+        $r = Api GET "$($u.ep)`?per_page=200" -Token $u.tok
+        $baris = @($r.data.data)
+        if ($r.resCode -ne 200 -or $baris.Count -eq 0) { Skip "$($u.ep) tanpa email ($($u.siapa))" "resCode=$($r.resCode), $($baris.Count) baris"; continue }
+        $emailTampak = @($baris | Where-Object { $_.PSObject.Properties.Name -contains 'email' } | ForEach-Object { "$($_.email)" })
+        $harap = if ($u.milik) { @($u.milik) } else { @() }
+        $kartu = @($baris | Where-Object { $_.PSObject.Properties.Name -contains 'kartuStatus' }).Count
+        $adaIdentitas = ($baris[0].PSObject.Properties.Name -contains 'namaLengkap') -and ($baris[0].PSObject.Properties.Name -contains 'nip')
+        if (($emailTampak -join '|') -eq ($harap -join '|') -and $kartu -eq 0 -and $adaIdentitas) {
+            $script:PASS++; Write-Host "  [PASS] $($u.ep) untuk $($u.siapa): email $(if ($u.milik) { 'hanya di baris sendiri' } else { 'tidak ikut' }) ($($baris.Count) baris)" -ForegroundColor Green
+        } else { $script:FAIL++; Write-Host "  [FAIL] $($u.ep) untuk $($u.siapa): email tampak [$($emailTampak -join ', ')], harap [$($harap -join ', ')], kartuStatus di $kartu baris, identitas=$adaIdentitas" -ForegroundColor Red }
+    }
+
+    # Email yang disembunyikan juga tak boleh jadi kunci cari (oracle: ada/tidaknya hasil
+    # membocorkan email huruf demi huruf). Pengelola tetap bisa mencari lewat email.
+    foreach ($o in @(
+        @{ ep = 'guru/all';     email = "$(@((Api GET 'guru/all?per_page=1').data.data)[0].email)" }
+        @{ ep = 'karyawan/all'; email = $emailTU }
+    )) {
+        if (-not $o.email) { Skip "$($o.ep) cari lewat email" "tidak ada email acuan"; continue }
+        $q = [uri]::EscapeDataString($o.email)
+        $nBiasa = (Api GET "$($o.ep)`?search=$q" -Token $asBiasa.tok).data.total
+        $nTU    = (Api GET "$($o.ep)`?search=$q" -Token $asTU.tok).data.total
+        if ($nBiasa -eq 0 -and $nTU -ge 1) { $script:PASS++; Write-Host "  [PASS] $($o.ep)?search=<email>: karyawan biasa 0 hasil, Adm. Sekolah $nTU" -ForegroundColor Green }
+        else { $script:FAIL++; Write-Host "  [FAIL] $($o.ep)?search=<email>: karyawan biasa $nBiasa (harap 0), Adm. Sekolah $nTU (harap >= 1)" -ForegroundColor Red }
+    }
+
+    # jadwal/siswa/{id}: pengelola + siswa pemiliknya (dulu semua role; keputusan 2026-12-12)
+    Chk "Karyawan biasa -> jadwal/siswa/$siswaUji (harus 403)" (Api GET "akademik/jadwal/siswa/$siswaUji`?$qpP" -Token $asBiasa.tok) 403
+    Chk "Adm. Sekolah -> jadwal/siswa/$siswaUji (harus 200)" (Api GET "akademik/jadwal/siswa/$siswaUji`?$qpP" -Token $asTU.tok) 200
+    if ($guruTok) { Chk "Guru -> jadwal/siswa/$siswaUji (harus 403)" (Api GET "akademik/jadwal/siswa/$siswaUji`?$qpP" -Token $guruTok) 403 }
+    if ($siswaTok) {
+        $idSayaJ = (Api GET "siswa/saya" -Token $siswaTok).data.idSiswa
+        Chk "Siswa -> jadwal/siswa miliknya #$idSayaJ (harus 200)" (Api GET "akademik/jadwal/siswa/$idSayaJ`?$qpP" -Token $siswaTok) 200
+        $r = Api GET "akademik/jadwal/siswa/$([int]$idSayaJ + 1)`?$qpP" -Token $siswaTok
+        Chk "Siswa -> jadwal/siswa orang lain (harus 403)" $r 403
+        if ($script:LAST_CHK -and "$($r.resMsg)" -notmatch '^Anda tidak berhak') { $script:FAIL++; Write-Host "  [FAIL] pesan 403 jadwal siswa: $($r.resMsg)" -ForegroundColor Red }
+    } else { Skip "Siswa -> jadwal/siswa" "akun siswa test tidak tersedia" }
     $r = Api GET "karyawan/all`?per_page=5" -Token $asTU.tok
     if ($r.resCode -eq 200 -and @($r.data.data).Count -gt 0) {
         $kunci = @($r.data.data)[0].PSObject.Properties.Name
@@ -2827,9 +2889,12 @@ Remove-Item $imgExif -ErrorAction SilentlyContinue
 # 3 MB > upload_max_filesize: PHP menolak berkasnya, lalu Passport (auth:api) membuka
 # path kosong saat membaca token -> 500. 9 MB > post_max_size: status 413 dibuang
 # fallback handler, dan peringatan startup PHP tercetak sebagai HTML di depan JSON.
-# Isinya acak: yang diuji jalur ukuran, bukan validasi gambar.
+# Yang 3 MB = JPEG SUNGGUHAN + pengisi di belakangnya: php.ini tiap server berbeda (batasnya
+# di sini pernah 2M, kini 50M), jadi berkas bisa lolos PHP dan sampai ke validasi service
+# (max:2048). Byte acak akan ditolak lebih dulu sebagai "bukan gambar" -> tak menguji ukuran.
 $rndUji = [Random]::new(7)
-$besar3 = Join-Path $imgDir "uji-3mb-$TS.jpg"; $buf = New-Object byte[] (3MB); $rndUji.NextBytes($buf); [IO.File]::WriteAllBytes($besar3, $buf)
+$besar3 = Join-Path $imgDir "uji-3mb-$TS.jpg"; New-JpegExif6 $besar3 600
+$jpgAsli = [IO.File]::ReadAllBytes($besar3); $buf = New-Object byte[] (3MB); [Array]::Copy($jpgAsli, $buf, $jpgAsli.Length); [IO.File]::WriteAllBytes($besar3, $buf)
 $besar9 = Join-Path $imgDir "uji-9mb-$TS.jpg"; $buf = New-Object byte[] (9MB); $rndUji.NextBytes($buf); [IO.File]::WriteAllBytes($besar9, $buf)
 $r = Api-Upload "siswa" $fieldSiswa $besar3 -FileMime 'image/jpeg'
 Chk "POST /siswa foto 3 MB (harus 422, bukan 500)" $r 422

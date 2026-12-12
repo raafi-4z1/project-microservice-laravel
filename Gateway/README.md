@@ -470,10 +470,14 @@ memakainya — bukan daftar role yang ditulis ulang di tiap controller:
 
 | Detail | Admin / SuperAdmin / Adm. Sekolah | Guru | Karyawan biasa | Siswa |
 |---|:-:|:-:|:-:|:-:|
-| `GET /guru?idGuru=` | penuh | publik | publik | publik |
-| `GET /karyawan?idKaryawan=` | penuh | publik | publik | ❌ 403 |
+| `GET /guru?idGuru=` · `GET /guru/all` | penuh | publik, tanpa `email` ¹ | publik, tanpa `email` | publik, tanpa `email` |
+| `GET /karyawan?idKaryawan=` · `GET /karyawan/all` | penuh | publik, tanpa `email` | publik, tanpa `email` ¹ | ❌ 403 |
 | `GET /siswa?idSiswa=` · `GET /siswa/all` | penuh | penuh | ❌ 403 | publik |
 | Nilai / raport / ranking kelas · rekap absensi siswa | ✅ | ✅ (sesuai lingkup wali/pengampu) | ❌ 403 | hanya `/saya` |
+
+¹ Sejak 2026-12-12 `email` pegawai hanya untuk pengelola, **kecuali di baris milik pemanggil
+sendiri**: app mengenali "guru/karyawan saya" dengan mencocokkan email akun ke daftar ini.
+Membuang pengecualian itu merusak beranda Guru, menu wali, dan input nilai di app.
 
 "Publik" = proyeksi whitelist di controller (`GURU_PUBLIC_FIELDS`,
 `KARYAWAN_PUBLIC_FIELDS`, `SISWA_PUBLIC_FIELDS`) lewat trait `App\Traits\SaringPii`.
@@ -493,7 +497,8 @@ memulihkan NISN utuh digit demi digit (`0` cocok 5 baris, `012` 2 baris,
 menyalakan `search_publik=1` untuk viewer yang tidak berhak melihat NISN, dan
 SiswaService membatasi pencarian ke nama saja. Flag itu ditentukan server dari
 token; Gateway hanya meneruskan `page`/`per_page`/`search`, jadi klien tidak bisa
-menitipkannya sendiri.
+menitipkannya sendiri. Hal yang sama berlaku untuk **email** di `GET /guru/all` dan
+`GET /karyawan/all`: non-pengelola tidak menerimanya, jadi tidak bisa mencarinya.
 
 **Record milik pemanggil sendiri tidak disaring.** Seorang guru/karyawan yang
 membuka detail dirinya sendiri tetap melihat alamat & nomor teleponnya — yang

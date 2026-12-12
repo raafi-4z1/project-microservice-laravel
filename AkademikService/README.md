@@ -50,7 +50,7 @@ Base URL: `https://gateway.test/api`
 | Method | Endpoint | Role | Keterangan |
 |--------|----------|------|------------|
 | GET | `/akademik/semester/aktif` | Semua | Semester yang sedang berjalan |
-| POST | `/akademik/semester/aktif` | SuperAdmin, Admin | Set semester aktif baru (menutup yang lama) |
+| POST | `/akademik/semester/aktif` | SuperAdmin, Admin, Adm. Sekolah | Set semester aktif (menutup yang lama). Semester baru → **201**; semester yang sudah pernah ada dihidupkan lagi di baris yang sama → **200** |
 | GET | `/akademik/semester/riwayat` | Semua | Riwayat semua semester, urut terbaru |
 
 ### Pembagian Kelas
@@ -200,7 +200,7 @@ Pemetaan slot (`ke`) → jam dinding. Bisa berbeda **per periode** (Ramadan) dan
 | GET | `/akademik/jadwal/pengampu/{id}` | Semua | Jadwal aktif satu pengampu mapel |
 | GET | `/akademik/jadwal/kelas/{id}` | Semua | Jadwal aktif seluruh kelas |
 | GET | `/akademik/jadwal/guru/{id}` | Semua | Jadwal aktif seluruh guru |
-| GET | `/akademik/jadwal/siswa/{id}` | Semua | Jadwal aktif siswa berdasarkan kelas yang diikuti |
+| GET | `/akademik/jadwal/siswa/{id}` | SuperAdmin, Admin, Adm. Sekolah; **Siswa hanya id miliknya** (lain → 403) | Jadwal aktif siswa berdasarkan kelas yang diikuti |
 
 > **`pukul` mengikuti tanggal.** Semua GET jadwal menerima query `tanggal` (default: hari ini WIB). Field `pukul` di-resolve dari **periode + hari** slot itu — jadi saat Ramadan otomatis menampilkan jam Ramadan, dan baris hari-spesifik (mis. Jumat) ikut terpakai. Jadwal sendiri **tidak diduplikasi**; identitas slot ada di `keMulai`/`keSelesai`.
 >
@@ -365,7 +365,10 @@ dari folder service ini.
 | `tahun_ajaran` | ✅ | Format `YYYY/YYYY`, contoh `2024/2025` |
 | `semester` | ✅ | `1` atau `2` |
 | `tanggal_mulai` | ✅ | Format `YYYY-MM-DD` |
-| `tanggal_selesai` | ❌ | Format `YYYY-MM-DD`, harus setelah `tanggal_mulai` |
+| `tanggal_selesai` | ❌ | Format `YYYY-MM-DD`, harus setelah `tanggal_mulai`. Mengaktifkan ulang semester lama: tidak dikirim = tanggal tersimpan dipertahankan, `null` = dikosongkan |
+
+Satu baris per `tahun_ajaran` + `semester` (indeks unik, 2026-12-13). Dulu setiap POST menyisipkan
+baris baru, jadi mengaktifkan ulang semester lama membuat riwayat berulang.
 
 **Response:** `idSemesterAktif`, `tahunAjaran`, `semester`, `tanggalMulai`, `tanggalSelesai`, `isAktif`
 

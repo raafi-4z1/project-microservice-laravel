@@ -34,8 +34,22 @@ $Mode          = if ($env:BACKUP_MODE)    { $env:BACKUP_MODE.ToLower() } else { 
 
 # ── Temukan mysqldump ──
 $MysqlDump = $env:MYSQLDUMP
+# Harus seversi (atau lebih baru) dari SERVER: Laragon menyimpan beberapa versi berdampingan,
+# dan mysqldump 5.6 tak bisa login ke MySQL 9 (plugin caching_sha2_password) -> semua gagal.
 if (-not $MysqlDump) {
-    $MysqlDump = (Get-ChildItem "C:\laragon\bin\mysql" -Recurse -Filter "mysqldump.exe" -ErrorAction SilentlyContinue | Select-Object -First 1).FullName
+    $server = Get-CimInstance Win32_Process -Filter "Name='mysqld.exe'" -ErrorAction SilentlyContinue |
+        Where-Object { $_.ExecutablePath } | Select-Object -First 1
+    if ($server) {
+        $kandidat = Join-Path (Split-Path $server.ExecutablePath) "mysqldump.exe"
+        if (Test-Path $kandidat) { $MysqlDump = $kandidat }
+    }
+}
+if (-not $MysqlDump) {
+    # Server tak terdeteksi (mis. host lain): ambil versi TERTINGGI, bukan yang pertama menurut abjad.
+    $MysqlDump = (Get-ChildItem "C:\laragon\bin\mysql" -Directory -ErrorAction SilentlyContinue |
+        Where-Object { Test-Path (Join-Path $_.FullName "bin\mysqldump.exe") } |
+        Sort-Object { if ($_.Name -match '(\d+)\.(\d+)\.(\d+)') { [version]$Matches[0] } else { [version]'0.0.0' } } -Descending |
+        Select-Object -First 1 | ForEach-Object { Join-Path $_.FullName "bin\mysqldump.exe" })
 }
 if (-not $MysqlDump -or -not (Test-Path $MysqlDump)) {
     $cmd = Get-Command mysqldump.exe -ErrorAction SilentlyContinue
@@ -109,16 +123,23 @@ foreach ($svc in $Services) {
     if ($null -ne $pass) { $env:MYSQL_PWD = $pass } else { Remove-Item Env:MYSQL_PWD -ErrorAction SilentlyContinue }
 
     try {
-        & $MysqlDump --host=$host_ --port=$port --user=$user `
+        # --result-file, bukan pipa ke Out-File: PowerShell 5.1 membaca keluaran program dengan
+        # codepage konsol (huruf non-ASCII rusak) lalu menambahkan BOM di awal .sql.
+        $ErrorActionPreference = 'Continue'   # stderr mysqldump bukan exception; dinilai dari exit code + isi
+        $galat = & $MysqlDump --host=$host_ --port=$port --user=$user `
             --single-transaction --quick --routines --triggers --events `
-            --default-character-set=utf8mb4 --databases $db 2>$null |
-            Out-File -FilePath $outFile -Encoding utf8
-        if ((Test-Path $outFile) -and (Get-Item $outFile).Length -gt 0) {
+            --default-character-set=utf8mb4 "--result-file=$outFile" --databases $db 2>&1
+        # Baris penutup "-- Dump completed" = dump utuh, bukan terpotong di tengah.
+        $kode = $LASTEXITCODE; $ErrorActionPreference = 'Stop'
+        $utuh = ($kode -eq 0) -and (Test-Path $outFile) -and
+                ((Get-Content $outFile -Tail 3) -match '^-- Dump completed')
+        if ($utuh) {
             $kb = [math]::Round((Get-Item $outFile).Length / 1KB)
             Write-Host "  [OK]   $svc -> $db.sql ($kb KB)" -ForegroundColor Green
             $ok++
         } else {
-            Write-Host "  [FAIL] $svc -> $db (file kosong; cek kredensial/DB)" -ForegroundColor Red
+            Write-Host "  [FAIL] $svc -> $db : $(($galat | Select-Object -First 1))" -ForegroundColor Red
+            Remove-Item $outFile -ErrorAction SilentlyContinue
             $failCount++
         }
     } catch {
@@ -141,7 +162,11 @@ if ($ok -gt 0) {
 }
 
 # ── Retensi: hanya mode daily. Arsip semester TIDAK pernah dihapus otomatis. ──
-if ($Mode -ne "semester") {
+# Hanya bila SEMUA dump sukses: dulu backup lama tetap dibuang walau yang baru gagal total
+# (terjadi 2026-12-13) -- hasilnya tak ada backup sama sekali.
+if ($Mode -ne "semester" -and ($failCount -gt 0 -or $ok -eq 0)) {
+    Write-Host "  [TAHAN] ada dump gagal -- backup lama TIDAK dihapus" -ForegroundColor Yellow
+} elseif ($Mode -ne "semester") {
     $cutoff = (Get-Date).AddDays(-$RetentionDays)
     $old = Get-ChildItem $BackupDir -Filter "backup_*.zip" -ErrorAction SilentlyContinue | Where-Object { $_.LastWriteTime -lt $cutoff }
     foreach ($o in $old) { Remove-Item $o.FullName -Force; Write-Host "  [HAPUS] backup lama: $($o.Name)" -ForegroundColor DarkGray }

@@ -28,26 +28,31 @@ class KaryawanController extends Controller
     }
 
     public function index(Request $request) {
-        $response = $this->petakanUrlFoto(
-            $this->performRequest($request->method(), "{$this->reqUrl}/all", $request->only(['page', 'per_page', 'search', 'foto']))
-        );
+        $pengelola = auth()->user()->isPengelola();
 
-        // Sama dengan show(): non-pengelola (Guru, karyawan biasa) hanya field publik —
-        // `kartuStatus` (status kartu absensi) dulu ikut terkirim. `email` tetap ada:
-        // app mengenali "karyawan saya" dari email di daftar ini.
-        if (!auth()->user()->isPengelola()) {
-            return $this->saringDaftar($response, self::KARYAWAN_PUBLIC_FIELDS);
+        // Whitelist dulu, baru flag (lihat GuruController::index): pencarian non-pengelola
+        // tidak boleh mencocokkan email yang tidak ikut dikirim.
+        $params = $request->only(['page', 'per_page', 'search', 'foto']);
+        if (!$pengelola) {
+            $params['search_publik'] = '1';
         }
 
-        return $response;
+        $response = $this->petakanUrlFoto(
+            $this->performRequest($request->method(), "{$this->reqUrl}/all", $params)
+        );
+
+        // Sama dengan show(): non-pengelola (Guru, karyawan biasa) hanya field publik, tanpa
+        // `kartuStatus` dan (sejak 2026-12-12) tanpa `email` — KECUALI email di barisnya
+        // sendiri: app mengenali "karyawan saya" dari situ.
+        return $pengelola ? $response : $this->saringDaftar($response, self::KARYAWAN_PUBLIC_FIELDS, ['email']);
     }
 
     // Field profil karyawan yang boleh dilihat non-pengelola (Guru dan karyawan
-    // biasa). Data pribadi (alamat, no_telp) hanya untuk SuperAdmin, Admin, dan
+    // biasa). Data pribadi (email, alamat, no_telp) hanya untuk SuperAdmin, Admin, dan
     // Administrator Sekolah. `isAdminSekolah` ikut karena penanda jabatan itu
     // memang informasi publik — supaya warga sekolah tahu siapa yang mengurus TU.
     private const KARYAWAN_PUBLIC_FIELDS = [
-        'idKaryawan', 'namaLengkap', 'nip', 'email', 'jabatan',
+        'idKaryawan', 'namaLengkap', 'nip', 'jabatan',
         'isAdminSekolah', 'statusKepegawaian', 'foto',
     ];
 

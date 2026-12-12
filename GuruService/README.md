@@ -33,10 +33,10 @@ Base URL: `https://gateway.test/api`
 
 | Method | Endpoint | Role | Keterangan |
 |--------|----------|------|------------|
-| GET | `/guru/all` | Semua | List seluruh guru (tanpa foto). Query: `page`, `per_page`, `search` (cari di nama/NIP/email/jabatan) |
+| GET | `/guru/all` | Semua | List seluruh guru (tanpa foto). Query: `page`, `per_page`, `search` (cari di nama/NIP/email/jabatan; **non-pengelola: tanpa email**). Non-pengelola menerima identitas guru **tanpa `email`**, kecuali di barisnya sendiri |
 | GET | `/guru/nama` | Semua | **id + nama saja, TERMASUK yang sudah dihapus** (`withTrashed`). Tanpa batas halaman — ringan (2 kolom, tanpa foto/PII). `?ids=1,2,3` menyaring; `ids=` yang tak menyisakan angka valid balas kosong, bukan seluruh tabel. Dipakai klien sebagai cache resolusi id→nama; entitas non-aktif ikut agar nama historis di riwayat tak tampil `#<id>`. **Bukan pengganti `/all` untuk dropdown** |
 | GET | `/guru/foto/{id}` | Semua role login (sama dengan detail) | **Berkas gambar** (image/webp), bukan Base64 dan bukan URL publik. Foto disimpan di disk `private`; memindahkannya ke disk publik berarti foto siapa pun bisa diambil yang menebak URL. `Cache-Control: private, max-age=86400`. Tanpa header Authorization → **401** |
-| GET | `/guru` | Semua | Detail guru by `idGuru` (query param, termasuk foto). Untuk semua **non-pengelola** (Guru, Siswa, **karyawan biasa**) field pribadi (NIK, alamat, telepon, tanggal lahir, dll.) disaring — hanya SuperAdmin/Admin/**Administrator Sekolah** yang menerima profil lengkap |
+| GET | `/guru` | Semua | Detail guru by `idGuru` (query param, termasuk foto). Untuk semua **non-pengelola** (Guru, Siswa, **karyawan biasa**) field pribadi (email, NIK, alamat, telepon, tanggal lahir, dll.) disaring — hanya SuperAdmin/Admin/**Administrator Sekolah** yang menerima profil lengkap |
 | POST | `/guru` | SuperAdmin, Admin | Tambah guru baru + foto (multipart/form-data). `email`, `nik`, `nip` wajib unik — duplikat dibalas **422**, dan Gateway menolak lebih dulu bila email sudah dipakai akun user lain |
 | POST | `/guru/update` | SuperAdmin, Admin | Update data guru + foto opsional |
 | DELETE | `/guru/{id}` | SuperAdmin, Admin | Hapus guru (soft delete) |
@@ -111,7 +111,7 @@ pesan per field (dulu lolos validasi lalu ditolak MySQL → 500). Pada `POST /gu
 | `idGuru` | ID unik guru |
 | `namaLengkap` | Nama lengkap |
 | `nip` | Nomor Induk Pegawai |
-| `email` | Email |
+| `email` | Email — hanya untuk pengelola, atau di baris milik pemanggil sendiri |
 | `jabatan` | Jabatan |
 | `statusKepegawaian` | Status kepegawaian |
 

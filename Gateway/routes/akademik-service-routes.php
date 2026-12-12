@@ -76,7 +76,9 @@ Route::middleware(['auth:api', 'force.pwd', 'batasi.acara'])->prefix(config('gat
     Route::get('jadwal/pengampu/{pengampu_id}', [AkademikController::class, 'getJadwalByPengampu']);
     Route::get('jadwal/kelas/{kelas_id}', [AkademikController::class, 'getJadwalByKelas']);
     Route::get('jadwal/guru/{guru_id}', [AkademikController::class, 'getJadwalByGuru']);
-    Route::get('jadwal/siswa/{siswa_id}', [AkademikController::class, 'getJadwalBySiswa']);
+    // Pengelola + siswa pemiliknya (dicek di controller). Dulu tanpa check.role: siapa pun
+    // yang login bisa membuka jadwal siswa mana pun (keputusan 2026-12-12).
+    Route::get('jadwal/siswa/{siswa_id}', [AkademikController::class, 'getJadwalBySiswa'])->middleware('check.role:SuperAdmin,Admin,AdminSekolah,Siswa');
     // Riwayat: SuperAdmin, Admin, Administrator Sekolah (data historis termasuk yang sudah dihapus)
     Route::get('jadwal/pengampu/{pengampu_id}/riwayat', [AkademikController::class, 'getRiwayatJadwalByPengampu'])->middleware('check.role:SuperAdmin,Admin,AdminSekolah');
     Route::get('jadwal/kelas/{kelas_id}/riwayat', [AkademikController::class, 'getRiwayatJadwalByKelas'])->middleware('check.role:SuperAdmin,Admin,AdminSekolah');

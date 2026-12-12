@@ -28,16 +28,30 @@ class GuruController extends Controller
     }
 
     public function index(Request $request) {
-        return $this->petakanUrlFoto(
-            $this->performRequest($request->method(), "{$this->reqUrl}/all", $request->only(['page', 'per_page', 'search', 'foto']))
+        $pengelola = auth()->user()->isPengelola();
+
+        // Whitelist parameter DULU, baru flag — klien tidak bisa menitipkannya sendiri.
+        $params = $request->only(['page', 'per_page', 'search', 'foto']);
+        if (!$pengelola) {
+            // Membuang `email` dari respons saja tidak cukup: selama email masih jadi kunci
+            // cari, ada/tidaknya hasil membocorkan email itu huruf demi huruf.
+            $params['search_publik'] = '1';
+        }
+
+        $response = $this->petakanUrlFoto(
+            $this->performRequest($request->method(), "{$this->reqUrl}/all", $params)
         );
+
+        // Non-pengelola cukup identitas guru, tanpa email (keputusan 2026-12-12) — KECUALI di
+        // barisnya sendiri: app mengenali "guru saya" (beranda, wali, input nilai) dari situ.
+        return $pengelola ? $response : $this->saringDaftar($response, self::GURU_PUBLIC_FIELDS, ['email']);
     }
 
     // Field profil guru yang boleh dilihat non-pengelola (Guru, Siswa, dan
-    // karyawan biasa). Data pribadi — NIK, alamat, telepon, tanggal lahir, dll. —
+    // karyawan biasa). Data pribadi — email, NIK, alamat, telepon, tanggal lahir, dll. —
     // hanya untuk SuperAdmin, Admin, dan Administrator Sekolah.
     private const GURU_PUBLIC_FIELDS = [
-        'idGuru', 'namaLengkap', 'nip', 'email', 'jabatan',
+        'idGuru', 'namaLengkap', 'nip', 'jabatan',
         'statusKepegawaian', 'pendidikanTerakhir', 'foto',
     ];
 

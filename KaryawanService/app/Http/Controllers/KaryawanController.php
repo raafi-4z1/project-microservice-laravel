@@ -60,14 +60,19 @@ class KaryawanController extends Controller
 
             $query = Karyawan::select($columns);
 
-            // Cari di nama, NIP, email, atau jabatan
+            // Cari di nama, NIP, jabatan — dan email, KECUALI Gateway menyalakan
+            // `search_publik` (pemanggil yang tidak menerima email di responsnya): kalau tidak,
+            // ada/tidaknya hasil jadi oracle yang memulihkan email huruf demi huruf.
             if ($request->filled('search')) {
                 $s = $request->input('search');
-                $query->where(function ($q) use ($s) {
+                $tanpaEmail = filter_var($request->input('search_publik', false), FILTER_VALIDATE_BOOLEAN);
+                $query->where(function ($q) use ($s, $tanpaEmail) {
                     $q->where('nama_lengkap', 'like', "%{$s}%")
                       ->orWhere('nip', 'like', "%{$s}%")
-                      ->orWhere('email', 'like', "%{$s}%")
                       ->orWhere('jabatan', 'like', "%{$s}%");
+                    if (!$tanpaEmail) {
+                        $q->orWhere('email', 'like', "%{$s}%");
+                    }
                 });
             }
 

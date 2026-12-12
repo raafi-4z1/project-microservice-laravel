@@ -354,8 +354,11 @@ class AkademikController extends Controller
             $response = $this->performRequest('POST', "{$this->reqUrl}/semester/aktif", $request->all());
             $decode   = $this->decode($response);
 
-            if (($decode['resCode'] ?? null) === Response::HTTP_CREATED) {
-                $this->auditLog('created', 'semester_aktif', $decode['data']['idSemesterAktif'] ?? null, [
+            // 201 = semester baru, 200 = semester lama dihidupkan lagi. Dua-duanya mengganti
+            // semester aktif seluruh sekolah, jadi dua-duanya harus meninggalkan jejak.
+            if (in_array($decode['resCode'] ?? null, [Response::HTTP_CREATED, Response::HTTP_OK], true)) {
+                $aksi = $decode['resCode'] === Response::HTTP_CREATED ? 'created' : 'activated';
+                $this->auditLog($aksi, 'semester_aktif', $decode['data']['idSemesterAktif'] ?? null, [
                     'tahun_ajaran' => $request->tahun_ajaran,
                     'semester'     => $request->semester,
                 ]);
@@ -512,9 +515,19 @@ class AkademikController extends Controller
         );
     }
 
-    // GET /akademik/jadwal/siswa/{id} — semua role
+    // GET /akademik/jadwal/siswa/{id} — pengelola; Siswa hanya id miliknya sendiri
     public function getJadwalBySiswa(Request $request, $siswaId)
     {
+        if ($request->user()->role === 'Siswa') {
+            $milikSendiri = $this->resolveSiswaId($request);
+            if (!is_int($milikSendiri)) {
+                return $milikSendiri;   // profil siswa tak ditemukan -> tolak, bukan loloskan
+            }
+            if ($milikSendiri !== (int) $siswaId) {
+                return $this->response('Anda tidak berhak mengakses fitur ini.', Response::HTTP_FORBIDDEN);
+            }
+        }
+
         return $this->sertakanNamaRelasi(
             $this->performRequest('GET', "{$this->reqUrl}/jadwal/siswa/{$siswaId}", $request->only(['tahun_ajaran', 'semester', 'tanggal'])),
             ['guruId' => 'namaGuru', 'mapelId' => 'namaMapel', 'kelasId' => 'namaKelas']

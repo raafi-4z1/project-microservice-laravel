@@ -2,6 +2,7 @@
 
 namespace App\Http\Controllers;
 
+use Carbon\Carbon;
 use Exception;
 use Illuminate\Http\Request;
 use Illuminate\Http\Response;
@@ -39,7 +40,8 @@ class SemesterAktifController extends Controller
         }
     }
 
-    // POST — tetapkan semester aktif baru (menutup semester sebelumnya)
+    // POST — tetapkan semester aktif (menutup semester sebelumnya). Semester yang sudah
+    // pernah ada DIHIDUPKAN LAGI (200), bukan disisipkan ulang; yang baru -> 201.
     public function setAktif(Request $request)
     {
         try {
@@ -58,25 +60,36 @@ class SemesterAktifController extends Controller
                 return $this->response($validate->errors()->first(), Response::HTTP_UNPROCESSABLE_ENTITY, $validate->errors());
             }
 
-            DB::transaction(function () use ($request) {
-                // Tutup semester sebelumnya yang masih aktif
+            // (string): kolomnya enum('1','2') — dibandingkan dengan integer, MySQL memakai
+            // NOMOR URUT enum, bukan nilainya.
+            $kunci = ['tahun_ajaran' => $request->tahun_ajaran, 'semester' => (string) $request->semester];
+            $nilai = ['tanggal_mulai' => $request->tanggal_mulai, 'is_aktif' => true];
+
+            // tanggal_selesai tidak dikirim = pertahankan yang tersimpan (tombol "Aktifkan" di
+            // riwayat app tidak mengirimnya); dikirim null = dikosongkan.
+            $lama = SemesterAktif::where($kunci)->first();
+            if ($request->exists('tanggal_selesai')) {
+                $nilai['tanggal_selesai'] = $request->tanggal_selesai;
+            } elseif ($lama?->tanggal_selesai
+                && !$lama->tanggal_selesai->isAfter(Carbon::parse($request->tanggal_mulai))) {
+                // Tanggal selesai lama tak cocok lagi dengan tanggal mulai yang baru.
+                return $this->response('Tanggal selesai harus setelah tanggal mulai.', Response::HTTP_UNPROCESSABLE_ENTITY, [
+                    'tanggal_selesai' => ['Tanggal selesai harus setelah tanggal mulai.'],
+                ]);
+            }
+
+            $semester = DB::transaction(function () use ($kunci, $nilai) {
+                // Tutup semester lain yang masih aktif
                 SemesterAktif::where('is_aktif', true)->update(['is_aktif' => false]);
 
-                SemesterAktif::create([
-                    'tahun_ajaran'    => $request->tahun_ajaran,
-                    'semester'        => $request->semester,
-                    'tanggal_mulai'   => $request->tanggal_mulai,
-                    'tanggal_selesai' => $request->tanggal_selesai,
-                    'is_aktif'        => true,
-                ]);
+                // Aman dari request kembar: indeks unik + updateOrCreate membaca ulang barisnya.
+                return SemesterAktif::updateOrCreate($kunci, $nilai);
             });
-
-            $created = SemesterAktif::where('is_aktif', true)->first();
 
             return $this->response(
                 "Semester {$request->semester} tahun ajaran {$request->tahun_ajaran} ditetapkan sebagai aktif.",
-                Response::HTTP_CREATED,
-                $this->toApiArray($created->toArray())
+                $semester->wasRecentlyCreated ? Response::HTTP_CREATED : Response::HTTP_OK,
+                $this->toApiArray($semester->fresh()->toArray())
             );
         } catch (Exception $e) {
             return $this->response($e->getMessage(), Response::HTTP_INTERNAL_SERVER_ERROR);
