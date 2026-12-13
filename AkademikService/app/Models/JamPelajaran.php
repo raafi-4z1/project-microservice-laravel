@@ -4,66 +4,39 @@ namespace App\Models;
 
 use Illuminate\Database\Eloquent\Model;
 
+/**
+ * Slot (`ke`) -> jam dinding. Boleh berbeda per periode khusus (Ramadan) dan per hari (Jumat).
+ *
+ *  - Periode yang punya set jam sendiri MENGGANTIKAN set normal: slot yang tidak ia definisikan
+ *    berarti ditiadakan. Periode tanpa set jam memakai set normal.
+ *  - Dalam satu set, baris ber-`hari` menang atas baris `hari` null.
+ *
+ * (periode_id, hari, ke) unik, tapi dijaga controller: unique MySQL menganggap NULL saling berbeda.
+ */
 class JamPelajaran extends Model
 {
     protected $table = 'jam_pelajaran';
 
     protected $fillable = ['periode_id', 'hari', 'ke', 'jam_mulai', 'jam_selesai'];
 
-    protected $casts = [
-        'periode_id' => 'integer',
-        'ke'         => 'integer',
-    ];
+    protected $casts = ['periode_id' => 'integer', 'ke' => 'integer'];
 
-    public function periode()
+    /** Set jam yang berlaku pada periode itu: [ke][hari | ''] => baris. Cukup satu kali per request. */
+    public static function peta(?int $periodeId): array
     {
-        return $this->belongsTo(PeriodeKhusus::class, 'periode_id');
-    }
-
-    /**
-     * Jam efektif untuk slot (ke) pada periode + hari tertentu.
-     *
-     * Aturan:
-     *  - Kalau periode punya set jam sendiri, set itu MENGGANTIKAN set normal —
-     *    slot yang tidak didefinisikan berarti memang ditiadakan pada periode
-     *    tsb (mis. Ramadan hanya sampai ke-6) => null.
-     *  - Kalau periode tidak punya set jam (mis. hanya mengubah ambang absensi),
-     *    pakai set normal.
-     *  - Dalam satu set, baris ber-`hari` spesifik menang atas baris `hari` null
-     *    (mis. Jumat lebih pendek daripada hari lain).
-     */
-    public static function efektif(?int $periodeId, string $hari, int $ke): ?self
-    {
-        $pakaiSetPeriode = $periodeId !== null
-            && static::where('periode_id', $periodeId)->exists();
-
-        return static::cari($pakaiSetPeriode ? $periodeId : null, $hari, $ke);
-    }
-
-    /** Seluruh slot pada set yang berlaku untuk periode + hari (urut ke). */
-    public static function setEfektif(?int $periodeId, ?string $hari = null)
-    {
-        $pakaiSetPeriode = $periodeId !== null
-            && static::where('periode_id', $periodeId)->exists();
-        $setId = $pakaiSetPeriode ? $periodeId : null;
-
-        $q = static::query()
-            ->where(fn($x) => $setId === null ? $x->whereNull('periode_id') : $x->where('periode_id', $setId));
-
-        if ($hari !== null) {
-            $q->where(fn($x) => $x->where('hari', $hari)->orWhereNull('hari'));
+        $set = $periodeId === null ? null : static::where('periode_id', $periodeId)->orderBy('ke')->get();
+        $set = $set?->isNotEmpty() ? $set : static::whereNull('periode_id')->orderBy('ke')->get();
+        $peta = [];
+        foreach ($set as $jam) {
+            $peta[$jam->ke][$jam->hari ?? ''] = $jam;
         }
 
-        // Baris hari-spesifik menang: ambil satu per `ke`
-        return $q->orderBy('ke')->orderByRaw('hari IS NULL ASC')->get()->unique('ke')->values();
+        return $peta;
     }
 
-    private static function cari(?int $periodeId, string $hari, int $ke): ?self
+    /** Baris yang berlaku untuk slot itu pada hari itu; null = slotnya tidak ada. */
+    public static function slot(array $peta, string $hari, ?int $ke): ?self
     {
-        return static::where('ke', $ke)
-            ->where(fn($q) => $periodeId === null ? $q->whereNull('periode_id') : $q->where('periode_id', $periodeId))
-            ->where(fn($q) => $q->where('hari', $hari)->orWhereNull('hari'))
-            ->orderByRaw('hari IS NULL ASC') // hari spesifik dulu, baru fallback semua-hari
-            ->first();
+        return $peta[$ke][$hari] ?? $peta[$ke][''] ?? null;
     }
 }

@@ -2,250 +2,136 @@
 
 namespace App\Http\Controllers;
 
-use Carbon\Carbon;
-use Exception;
-use Illuminate\Http\Request;
-use Illuminate\Http\Response;
-use Illuminate\Support\Facades\Validator;
-use App\Models\JamPelajaran;
 use App\Models\JadwalPelajaran;
+use App\Models\JamPelajaran;
 use App\Models\PeriodeKhusus;
-use App\Traits\ApiResponser;
+use Bersama\Kunci;
+use Bersama\Tolak;
+use Carbon\Carbon;
+use Illuminate\Http\Request;
 
-/**
- * Jam pelajaran = pemetaan slot (`ke`) -> jam dinding.
- * Bisa bervariasi per periode (mis. Ramadan) dan per hari (mis. Jumat).
- * `ke` TIDAK lagi unique global — keunikan (periode_id, hari, ke) dijaga di sini
- * karena unique MySQL menganggap NULL saling berbeda.
- */
+/** Jam pelajaran = slot (`ke`) -> jam dinding; lihat JamPelajaran untuk aturan periode & hari. */
 class JamPelajaranController extends Controller
 {
-    use ApiResponser;
+    private const ATURAN_HARI = 'nullable|in:Senin,Selasa,Rabu,Kamis,Jumat,Sabtu';
 
-    // Pembanding field lain (after/after_or_equal) hanya bila acuannya string: acuan berupa
-    // array membuat Laravel memanggil createFromFormat/strtotime(array) -> TypeError -> 500.
-    // Acuannya sendiri tetap ditolak 422 oleh aturan formatnya.
-    private function bandingkan(string $acuan, string $aturan)
-    {
-        return \Illuminate\Validation\Rule::when(is_string(request($acuan)), $aturan);
-    }
-
-
-    private const TZ = 'Asia/Jakarta';
-
-    /**
-     * GET /akademik/jam
-     *  - ?tanggal=YYYY-MM-DD [&hari=] -> set jam EFEKTIF pada tanggal itu
-     *  - ?periode_id= / ?hari=        -> filter mentah
-     *  - tanpa param                  -> semua baris
-     */
+    /** ?tanggal= [&hari=] -> set yang EFEKTIF hari itu; ?periode_id= / ?hari= -> saringan mentah. */
     public function index(Request $request)
     {
-        try {
-            // Mode resolusi: kembalikan set yang benar-benar berlaku pada tanggal
-            if ($request->filled('tanggal')) {
-                $tanggal = $request->input('tanggal');
-                $periode = PeriodeKhusus::untukTanggal($tanggal);
-                $hari    = $request->input('hari') ?: $this->hariIndo(Carbon::parse($tanggal, self::TZ));
+        $tanggal = $this->tanggal($request, ['hari' => 'nullable|string', 'periode_id' => 'nullable|integer']);
 
-                $records = JamPelajaran::setEfektif($periode?->id, $hari)
-                    ->map(fn($r) => $this->toApiArray($r->toArray()));
+        if ($request->filled('tanggal')) {
+            $periode = PeriodeKhusus::untukTanggal($tanggal);
+            $hari    = $request->input('hari') ?? self::hari(Carbon::parse($tanggal));
+            $peta    = JamPelajaran::peta($periode?->id);
 
-                return $this->response("Jam efektif {$tanggal} ({$hari}).", Response::HTTP_OK, [
-                    'tanggal' => $tanggal,
-                    'hari'    => $hari,
-                    'periode' => $periode ? ['idPeriode' => $periode->id, 'nama' => $periode->nama, 'jenis' => $periode->jenis] : null,
-                    'jam'     => $records->values(),
-                ]);
-            }
-
-            $query = JamPelajaran::query();
-            if ($request->has('periode_id')) {
-                $request->input('periode_id') === null || $request->input('periode_id') === ''
-                    ? $query->whereNull('periode_id')
-                    : $query->where('periode_id', $request->input('periode_id'));
-            }
-            if ($request->filled('hari')) $query->where('hari', $request->hari);
-
-            $records = $query->orderBy('periode_id')->orderBy('ke')->get()
-                ->map(fn($r) => $this->toApiArray($r->toArray()));
-
-            return $this->response("Daftar jam pelajaran.", Response::HTTP_OK, $records);
-        } catch (Exception $e) {
-            return $this->response($e->getMessage(), Response::HTTP_INTERNAL_SERVER_ERROR);
+            return $this->response("Jam efektif {$tanggal} ({$hari}).", 200, [
+                'tanggal' => $tanggal,
+                'hari'    => $hari,
+                'periode' => $periode ? array_slice($periode->ringkas(), 0, 3) : null,
+                'jam'     => collect(array_keys($peta))->map(fn ($ke) => JamPelajaran::slot($peta, $hari, $ke))->filter()->map($this->baris(...))->values(),
+            ]);
         }
+
+        // `periode_id` dikirim kosong = set normal saja; tidak dikirim = semua set.
+        $q = JamPelajaran::orderBy('periode_id')->orderBy('ke');
+        if ($request->has('periode_id')) {
+            $q->where('periode_id', $request->input('periode_id'));
+        }
+        if ($request->filled('hari')) {
+            $q->where('hari', $request->input('hari'));
+        }
+
+        return $this->response('Daftar jam pelajaran.', 200, $q->get()->map($this->baris(...)));
     }
 
     public function store(Request $request)
     {
-        try {
-            $validate = Validator::make($request->all(), [
-                'ke'          => 'required|integer|min:1|max:10',
-                'jam_mulai'   => 'required|date_format:H:i',
-                'jam_selesai' => ['required', 'date_format:H:i', $this->bandingkan('jam_mulai', 'after:jam_mulai')],
-                'periode_id'  => 'nullable|integer|exists:periode_khusus,id',
-                'hari'        => 'nullable|in:Senin,Selasa,Rabu,Kamis,Jumat,Sabtu',
-            ], [
-                'jam_selesai.after'  => 'Jam selesai harus setelah jam mulai.',
-                'periode_id.exists'  => 'Periode khusus tidak ditemukan.',
-            ]);
+        $d = $request->validate([
+            'ke'          => 'required|integer|min:1|max:10',
+            'jam_mulai'   => 'required|date_format:H:i',
+            'jam_selesai' => ['required', 'date_format:H:i', 'after:jam_mulai'],
+            'periode_id'  => 'nullable|integer|exists:periode_khusus,id,deleted_at,NULL',
+            'hari'        => self::ATURAN_HARI,
+        ], ['jam_selesai.after' => 'Jam selesai harus setelah jam mulai.', 'periode_id.exists' => 'Periode khusus tidak ditemukan.']);
 
-            if ($validate->fails()) {
-                return $this->response($validate->errors()->first(), Response::HTTP_UNPROCESSABLE_ENTITY, $validate->errors());
-            }
+        return Kunci::pegang('jadwal', function () use ($d) {
+            $this->pastikanBelumAda($d['periode_id'] ?? null, $d['hari'] ?? null, $d['ke']);
+            $r = JamPelajaran::create($d);
 
-            $periodeId = $request->input('periode_id');
-            $hari      = $request->input('hari');
-
-            if ($this->sudahAda($periodeId, $hari, (int) $request->ke)) {
-                return $this->response(
-                    "Jam ke-{$request->ke} sudah terdaftar untuk " . $this->labelSet($periodeId, $hari) . '.',
-                    Response::HTTP_CONFLICT
-                );
-            }
-
-            $record = JamPelajaran::create([
-                'ke'          => $request->ke,
-                'jam_mulai'   => $request->jam_mulai,
-                'jam_selesai' => $request->jam_selesai,
-                'periode_id'  => $periodeId,
-                'hari'        => $hari,
-            ]);
-
-            return $this->response(
-                "Jam ke-{$record->ke} berhasil ditambahkan (" . $this->labelSet($periodeId, $hari) . ').',
-                Response::HTTP_CREATED,
-                $this->toApiArray($record->toArray())
-            );
-        } catch (Exception $e) {
-            return $this->response($e->getMessage(), Response::HTTP_INTERNAL_SERVER_ERROR);
-        }
+            return $this->response("Jam ke-{$r->ke} berhasil ditambahkan ({$this->labelSet($r->periode_id, $r->hari)}).", 201, $this->baris($r));
+        });
     }
 
     public function update(Request $request, $id)
     {
-        try {
-            $record = JamPelajaran::find($id);
-            if (!$record) {
-                return $this->response("Jam pelajaran dengan id:{$id} tidak ditemukan.", Response::HTTP_NOT_FOUND);
+        $this->milik($id);
+        $d = $request->validate([
+            'ke'          => 'sometimes|integer|min:1|max:10',
+            'jam_mulai'   => 'sometimes|date_format:H:i',
+            'jam_selesai' => 'sometimes|date_format:H:i',
+            'hari'        => 'sometimes|' . self::ATURAN_HARI,
+        ]);
+
+        return Kunci::pegang('jadwal', function () use ($d, $id) {
+            $r    = $this->milik($id);
+            $baru = $d + $r->only(['ke', 'hari', 'jam_mulai', 'jam_selesai']);
+            if (substr($baru['jam_selesai'], 0, 5) <= substr($baru['jam_mulai'], 0, 5)) {
+                throw new Tolak('Jam selesai harus setelah jam mulai.');
             }
-
-            $validate = Validator::make($request->all(), [
-                'ke'          => 'sometimes|integer|min:1|max:10',
-                'jam_mulai'   => 'sometimes|date_format:H:i',
-                'jam_selesai' => 'sometimes|date_format:H:i',
-                'hari'        => 'sometimes|nullable|in:Senin,Selasa,Rabu,Kamis,Jumat,Sabtu',
-            ]);
-
-            if ($validate->fails()) {
-                return $this->response($validate->errors()->first(), Response::HTTP_UNPROCESSABLE_ENTITY, $validate->errors());
+            if ((int) $baru['ke'] !== $r->ke || $baru['hari'] !== $r->hari) {
+                $this->pastikanBelumAda($r->periode_id, $baru['hari'], $baru['ke'], $r->id);
             }
-
-            $jamMulai   = $request->input('jam_mulai', $record->jam_mulai);
-            $jamSelesai = $request->input('jam_selesai', $record->jam_selesai);
-            if (strtotime($jamSelesai) <= strtotime($jamMulai)) {
-                return $this->response('Jam selesai harus setelah jam mulai.', Response::HTTP_UNPROCESSABLE_ENTITY);
+            // Jadwal menunjuk BARIS jam ini, jadi mengubah nomornya memindahkan semua jadwalnya
+            // diam-diam: jam mulai bisa melewati jam selesai, atau menimpa jadwal lain.
+            if ((int) $baru['ke'] !== $r->ke && $this->dipakai(JadwalPelajaran::query(), $r->id)) {
+                throw new Tolak("Jam ke-{$r->ke} masih digunakan oleh jadwal, nomornya tidak bisa diubah. Pindahkan jadwalnya dulu.", 409);
             }
-
-            $ke   = $request->has('ke')   ? (int) $request->ke : $record->ke;
-            $hari = $request->has('hari') ? $request->hari     : $record->hari;
-
-            if (($ke !== $record->ke || $hari !== $record->hari)
-                && $this->sudahAda($record->periode_id, $hari, $ke, (int) $id)) {
-                return $this->response(
-                    "Jam ke-{$ke} sudah terdaftar untuk " . $this->labelSet($record->periode_id, $hari) . '.',
-                    Response::HTTP_CONFLICT
-                );
+            if (!$d) {
+                throw new Tolak('Tidak ada field yang diubah.');
             }
+            $r->update($d);
 
-            $updateData = [];
-            if ($request->has('ke'))             $updateData['ke']          = $ke;
-            if ($request->filled('jam_mulai'))   $updateData['jam_mulai']   = $request->jam_mulai;
-            if ($request->filled('jam_selesai')) $updateData['jam_selesai'] = $request->jam_selesai;
-            if ($request->has('hari'))           $updateData['hari']        = $hari;
-
-            if (empty($updateData)) {
-                return $this->response('Tidak ada field yang diubah.', Response::HTTP_UNPROCESSABLE_ENTITY);
-            }
-
-            $record->update($updateData);
-
-            return $this->response(
-                "Jam ke-{$record->fresh()->ke} berhasil diperbarui.",
-                Response::HTTP_OK,
-                $this->toApiArray($record->fresh()->toArray())
-            );
-        } catch (Exception $e) {
-            return $this->response($e->getMessage(), Response::HTTP_INTERNAL_SERVER_ERROR);
-        }
+            return $this->response("Jam ke-{$r->ke} berhasil diperbarui.", 200, $this->baris($r->fresh()));
+        });
     }
 
     public function destroy($id)
     {
-        try {
-            $record = JamPelajaran::find($id);
-            if (!$record) {
-                return $this->response("Jam pelajaran dengan id:{$id} tidak ditemukan.", Response::HTTP_NOT_FOUND);
-            }
+        $r = $this->milik($id);
+        if ($this->dipakai(JadwalPelajaran::withTrashed(), $id)) {
+            throw new Tolak("Jam ke-{$r->ke} masih digunakan oleh jadwal. Hapus jadwal terkait terlebih dahulu.", 409);
+        }
+        $r->delete();
 
-            // Hanya baris set NORMAL yang dirujuk FK jadwal; baris periode aman dihapus.
-            $dipakai = JadwalPelajaran::withTrashed()
-                ->where(fn($q) => $q->where('jam_mulai_id', $id)->orWhere('jam_selesai_id', $id))
-                ->exists();
+        return $this->response("Jam ke-{$r->ke} berhasil dihapus.", 202);
+    }
 
-            if ($dipakai) {
-                return $this->response(
-                    "Jam ke-{$record->ke} masih digunakan oleh jadwal. Hapus jadwal terkait terlebih dahulu.",
-                    Response::HTTP_CONFLICT
-                );
-            }
+    private function milik($id): JamPelajaran
+    {
+        return $this->cari(JamPelajaran::class, $id, "Jam pelajaran dengan id:{$id} tidak ditemukan.");
+    }
 
-            $ke = $record->ke;
-            $record->delete();
+    private function dipakai($jadwal, $id): bool
+    {
+        return $jadwal->where(fn ($q) => $q->where('jam_mulai_id', $id)->orWhere('jam_selesai_id', $id))->exists();
+    }
 
-            return $this->response("Jam ke-{$ke} berhasil dihapus.", Response::HTTP_ACCEPTED);
-        } catch (Exception $e) {
-            return $this->response($e->getMessage(), Response::HTTP_INTERNAL_SERVER_ERROR);
+    private function pastikanBelumAda($periodeId, ?string $hari, $ke, ?int $kecuali = null): void
+    {
+        // where(kolom, null) = IS NULL
+        if (JamPelajaran::where('ke', $ke)->where('periode_id', $periodeId)->where('hari', $hari)->when($kecuali, fn ($q) => $q->whereKeyNot($kecuali))->exists()) {
+            throw new Tolak("Jam ke-{$ke} sudah terdaftar untuk {$this->labelSet($periodeId, $hari)}.", 409);
         }
     }
 
-    // Duplikat (periode_id, hari, ke) — null-aware, tidak bisa diserahkan ke unique MySQL
-    private function sudahAda(?int $periodeId, ?string $hari, int $ke, ?int $excludeId = null): bool
+    private function labelSet($periodeId, ?string $hari): string
     {
-        $q = JamPelajaran::where('ke', $ke)
-            ->where(fn($x) => $periodeId === null ? $x->whereNull('periode_id') : $x->where('periode_id', $periodeId))
-            ->where(fn($x) => $hari === null ? $x->whereNull('hari') : $x->where('hari', $hari));
-
-        if ($excludeId !== null) $q->where('id', '!=', $excludeId);
-
-        return $q->exists();
+        return ($periodeId === null ? 'set normal' : "periode id:{$periodeId}") . ', ' . ($hari ?? 'semua hari');
     }
 
-    private function labelSet(?int $periodeId, ?string $hari): string
+    protected function baris(mixed $r): array
     {
-        $set  = $periodeId === null ? 'set normal' : "periode id:{$periodeId}";
-        $hari = $hari === null ? 'semua hari' : $hari;
-        return "{$set}, {$hari}";
-    }
-
-    private function hariIndo(Carbon $d): string
-    {
-        return [
-            Carbon::SUNDAY => 'Minggu', Carbon::MONDAY => 'Senin', Carbon::TUESDAY => 'Selasa',
-            Carbon::WEDNESDAY => 'Rabu', Carbon::THURSDAY => 'Kamis', Carbon::FRIDAY => 'Jumat',
-            Carbon::SATURDAY => 'Sabtu',
-        ][$d->dayOfWeek];
-    }
-
-    private function toApiArray(array $data): array
-    {
-        return [
-            'idJam'      => $data['id']          ?? null,
-            'periodeId'  => $data['periode_id']  ?? null,
-            'hari'       => $data['hari']        ?? null,
-            'ke'         => $data['ke']          ?? null,
-            'jamMulai'   => $data['jam_mulai']   ?? null,
-            'jamSelesai' => $data['jam_selesai'] ?? null,
-        ];
+        return ['idJam' => $r->id, 'periodeId' => $r->periode_id, 'hari' => $r->hari, 'ke' => $r->ke, 'jamMulai' => $r->jam_mulai, 'jamSelesai' => $r->jam_selesai];
     }
 }

@@ -2,20 +2,16 @@
 
 namespace App\Console\Commands;
 
-use Carbon\Carbon;
-use Illuminate\Console\Command;
 use App\Models\AbsensiHarian;
 use App\Models\PeriodeKhusus;
 use App\Models\SemesterAktif;
 use App\Models\SiswaKelas;
+use Carbon\Carbon;
+use Illuminate\Console\Command;
 
 /**
- * Tandai siswa yang tidak punya catatan absensi harian sebagai `alpa`.
- * Dijalankan terjadwal tiap sore (setelah jam pulang).
- *
- * Dilewati kalau: akhir pekan, atau tanggal tsb masuk periode berjenis `libur`.
- * Siswa yang sudah punya catatan apa pun (hadir/terlambat/izin/sakit) tidak
- * disentuh. Idempotent — aman dijalankan berkali-kali (unique siswa_id+tanggal).
+ * Tandai siswa tanpa catatan absensi harian sebagai `alpa`; dijadwalkan tiap sore sesudah jam pulang.
+ * Akhir pekan & periode `libur` dilewati. Catatan yang sudah ada tak pernah disentuh, jadi aman diulang.
  */
 class TandaiAlpa extends Command
 {
@@ -25,94 +21,47 @@ class TandaiAlpa extends Command
 
     protected $description = 'Tandai siswa tanpa catatan absensi sebagai alpa (metode=turunan)';
 
-    private const TZ = 'Asia/Jakarta';
-
     public function handle(): int
     {
-        $tanggal = $this->option('tanggal') ?: Carbon::now(self::TZ)->toDateString();
-
         try {
-            $date = Carbon::parse($tanggal, self::TZ);
-        } catch (\Exception $e) {
-            $this->error("Tanggal tidak valid: {$tanggal}");
+            $hari = Carbon::parse($this->option('tanggal') ?: 'now');
+        } catch (\Exception) {
+            $this->error("Tanggal tidak valid: {$this->option('tanggal')}");
+
             return self::FAILURE;
         }
-        $tanggal = $date->toDateString();
-
-        // 1. Akhir pekan -> bukan hari sekolah
-        if (in_array($date->dayOfWeek, [Carbon::SATURDAY, Carbon::SUNDAY], true)) {
-            $this->info("{$tanggal}: akhir pekan — dilewati.");
-            return self::SUCCESS;
-        }
-
-        // 2. Periode libur -> tidak ada sekolah
+        $tanggal = $hari->toDateString();
         $periode = PeriodeKhusus::untukTanggal($tanggal);
-        if ($periode && $periode->isLibur()) {
-            $this->info("{$tanggal}: libur ({$periode->nama}) — dilewati.");
+        if ($hari->isWeekend() || $periode?->jenis === 'libur') {
+            $this->info("{$tanggal}: " . ($hari->isWeekend() ? 'akhir pekan' : "libur ({$periode->nama})") . ' — dilewati.');
+
             return self::SUCCESS;
         }
-
-        $semester = SemesterAktif::where('is_aktif', true)->first();
-        if (!$semester) {
+        if (!$semester = SemesterAktif::aktif()) {
             $this->error('Belum ada semester aktif yang ditetapkan.');
+
             return self::FAILURE;
         }
 
-        // Siswa terdaftar di kelas pada semester aktif
-        $siswaIds = SiswaKelas::where('tahun_ajaran', $semester->tahun_ajaran)
-            ->where('semester', $semester->semester)
-            ->pluck('siswa_id')
-            ->unique();
-
-        if ($siswaIds->isEmpty()) {
-            $this->warn("{$tanggal}: tidak ada siswa terdaftar di semester aktif.");
-            return self::SUCCESS;
-        }
-
-        // Yang sudah punya catatan apa pun hari itu -> jangan disentuh
-        $sudahAda = AbsensiHarian::where('tanggal', $tanggal)
-            ->whereIn('siswa_id', $siswaIds)
-            ->pluck('siswa_id');
-
-        $belum = $siswaIds->diff($sudahAda)->values();
-
-        $this->info("{$tanggal} ({$periode?->nama} " . ($periode ? "[{$periode->jenis}]" : 'normal') . ")");
-        $this->line("  terdaftar : {$siswaIds->count()}");
-        $this->line("  sudah ada : {$sudahAda->count()}");
-        $this->line("  akan alpa : {$belum->count()}");
-
-        if ($belum->isEmpty()) {
-            $this->info('Tidak ada yang perlu ditandai.');
-            return self::SUCCESS;
-        }
-
+        $terdaftar = SiswaKelas::where(['tahun_ajaran' => $semester->tahun_ajaran, 'semester' => $semester->semester])->pluck('siswa_id');
+        $belum     = $terdaftar->diff(AbsensiHarian::where('tanggal', $tanggal)->pluck('siswa_id'))->values();
+        $this->info("{$tanggal} (" . ($periode ? "{$periode->nama} [{$periode->jenis}]" : 'normal') . "): terdaftar {$terdaftar->count()}, akan alpa {$belum->count()}");
         if ($this->option('dry-run')) {
             $this->comment('dry-run — tidak ada yang disimpan.');
+
             return self::SUCCESS;
         }
 
-        $now  = now();
-        $rows = $belum->map(fn($sid) => [
-            'siswa_id'     => $sid,
-            'tanggal'      => $tanggal,
-            'tahun_ajaran' => $semester->tahun_ajaran,
-            'semester'     => $semester->semester,
-            'jam_masuk'    => null,
-            'status'       => 'alpa',
-            'metode'       => 'turunan',
-            'terminal_id'  => null,
-            'dicatat_oleh' => null,
-            'keterangan'   => 'Ditandai otomatis (tidak ada catatan absensi)',
-            'created_at'   => $now,
-            'updated_at'   => $now,
-        ])->all();
-
-        // insertOrIgnore: aman kalau ada baris masuk di sela-sela (unique siswa_id+tanggal)
-        foreach (array_chunk($rows, 500) as $chunk) {
-            AbsensiHarian::insertOrIgnore($chunk);
+        // insertOrIgnore: siswa yang scan di sela-sela ini tetap memegang catatannya sendiri.
+        foreach ($belum->chunk(500) as $potong) {
+            AbsensiHarian::insertOrIgnore($potong->map(fn ($id) => [
+                'siswa_id' => $id, 'tanggal' => $tanggal, 'tahun_ajaran' => $semester->tahun_ajaran, 'semester' => $semester->semester,
+                'status' => 'alpa', 'metode' => 'turunan', 'keterangan' => 'Ditandai otomatis (tidak ada catatan absensi)',
+                'created_at' => now(), 'updated_at' => now(),
+            ])->all());
         }
-
         $this->info("Selesai — {$belum->count()} siswa ditandai alpa.");
+
         return self::SUCCESS;
     }
 }

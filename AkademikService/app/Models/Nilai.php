@@ -2,6 +2,7 @@
 
 namespace App\Models;
 
+use Bersama\Angka;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\SoftDeletes;
 
@@ -11,61 +12,39 @@ class Nilai extends Model
 
     protected $table = 'nilai';
 
-    /** Jumlah maksimal ulangan harian per semester. */
-    public const MAX_ULANGAN = 5;
+    /** Ulangan harian per semester; kosong = null. */
+    public const SLOT = ['nilai_harian_1', 'nilai_harian_2', 'nilai_harian_3', 'nilai_harian_4', 'nilai_harian_5'];
 
-    protected $fillable = [
-        'siswa_kelas_id', 'pengampu_mapel_id',
-        'nilai_harian_1', 'nilai_harian_2', 'nilai_harian_3',
-        'nilai_harian_4', 'nilai_harian_5',
-        // Kolom turunan: rata-rata slot yang terisi (diisi controller, bukan input)
-        'nilai_harian',
-        'nilai_uts', 'nilai_uas', 'nilai_akhir',
-    ];
+    /** Yang diinput guru; `nilai_harian` (rata-rata slot) dan `nilai_akhir` adalah TURUNAN. */
+    public const KOMPONEN = [...self::SLOT, 'nilai_uts', 'nilai_uas'];
 
-    protected $casts = [
-        'nilai_harian_1' => 'float',
-        'nilai_harian_2' => 'float',
-        'nilai_harian_3' => 'float',
-        'nilai_harian_4' => 'float',
-        'nilai_harian_5' => 'float',
-        'nilai_harian'   => 'float',
-        'nilai_uts'      => 'float',
-        'nilai_uas'      => 'float',
-        'nilai_akhir'    => 'float',
-    ];
+    protected $fillable = ['siswa_kelas_id', 'pengampu_mapel_id', ...self::KOMPONEN, 'nilai_harian', 'nilai_akhir'];
 
-    /** Nilai tiap slot ulangan harian, urut 1..5 (null = belum ada ulangan). */
+    protected function casts(): array
+    {
+        return array_fill_keys([...self::KOMPONEN, 'nilai_harian', 'nilai_akhir'], 'float');
+    }
+
+    /** Isi komponen lalu hitung turunannya, supaya yang tersimpan selalu = rumus atas isinya sendiri. */
+    public function isi(array $komponen, array $bobot): static
+    {
+        $this->fill($komponen);
+        $this->nilai_harian = Angka::rata($this->ulanganHarian());   // slot kosong diabaikan, bukan dihitung 0
+        $this->nilai_akhir  = self::hitungAkhir($this->nilai_harian, $this->nilai_uts, $this->nilai_uas, ...$bobot);
+
+        return $this;
+    }
+
+    /** @return list<?float> nilai tiap slot, urut 1..5 */
     public function ulanganHarian(): array
     {
-        return array_map(
-            fn($i) => $this->{"nilai_harian_{$i}"},
-            range(1, self::MAX_ULANGAN)
-        );
+        return array_map(fn ($f) => $this->{$f}, self::SLOT);
     }
 
-    /**
-     * Rata-rata ulangan harian: slot kosong DIABAIKAN, bukan dihitung 0.
-     * 3 ulangan terisi -> dibagi 3. Belum ada ulangan sama sekali -> null.
-     */
-    public function rataUlanganHarian(): ?float
-    {
-        $terisi = array_values(array_filter($this->ulanganHarian(), fn($v) => $v !== null));
-        return empty($terisi) ? null : round(array_sum($terisi) / count($terisi), 2);
-    }
-
-    /**
-     * Rumus nilai akhir — SATU-SATUNYA sumber: dipakai saat nilai diinput (NilaiController)
-     * dan saat bobot semester diubah (PengaturanNilaiController menghitung ulang semua
-     * nilai). Dua salinan rumus akan bergeser diam-diam. Komponen kosong -> null.
-     */
+    /** Komponen kosong -> null. Rumus yang sama dalam SQL ada di PengaturanNilaiController (dijaga NilaiTest). */
     public static function hitungAkhir(?float $harian, ?float $uts, ?float $uas, int $bobotHarian, int $bobotUts, int $bobotUas): ?float
     {
-        if ($harian === null || $uts === null || $uas === null) {
-            return null;
-        }
-
-        return round(($harian * $bobotHarian + $uts * $bobotUts + $uas * $bobotUas) / 100, 2);
+        return Angka::berbobot([$harian, $uts, $uas], [$bobotHarian, $bobotUts, $bobotUas]);
     }
 
     public function siswaKelas()

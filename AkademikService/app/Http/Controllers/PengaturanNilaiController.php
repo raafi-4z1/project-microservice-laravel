@@ -2,157 +2,86 @@
 
 namespace App\Http\Controllers;
 
-use Exception;
-use Illuminate\Http\Request;
-use Illuminate\Http\Response;
-use Illuminate\Support\Facades\DB;
-use Illuminate\Support\Facades\Validator;
-use App\Models\Nilai;
 use App\Models\PengaturanNilai;
-use App\Traits\ApiResponser;
+use Bersama\Kunci;
+use Bersama\Tolak;
+use Illuminate\Http\Request;
+use Illuminate\Support\Facades\DB;
 
 class PengaturanNilaiController extends Controller
 {
-    use ApiResponser;
+    private const BOBOT = ['bobot_harian', 'bobot_uts', 'bobot_uas'];
 
-    // GET /pengaturan-nilai?tahun_ajaran=&semester=
     public function index(Request $request)
     {
-        try {
-            $query = PengaturanNilai::query();
-            if ($request->filled('tahun_ajaran')) $query->where('tahun_ajaran', $request->tahun_ajaran);
-            if ($request->filled('semester'))     $query->where('semester', $request->semester);
+        $request->validate(self::FILTER_PERIODE, self::PESAN_PERIODE);
 
-            $records = $query->orderBy('tahun_ajaran')->orderBy('semester')
-                ->get()->map(fn($r) => $this->toApiArray($r));
-
-            return $this->response("Daftar pengaturan nilai.", Response::HTTP_OK, $records);
-        } catch (Exception $e) {
-            return $this->response($e->getMessage(), Response::HTTP_INTERNAL_SERVER_ERROR);
-        }
+        return $this->response('Daftar pengaturan nilai.', 200, $this->saring($request, PengaturanNilai::orderBy('tahun_ajaran')->orderBy('semester'))->get()->map($this->baris(...)));
     }
 
-    // POST /pengaturan-nilai
     public function store(Request $request)
     {
-        try {
-            $validate = Validator::make($request->all(), [
-                'tahun_ajaran' => ['required', 'regex:/^\d{4}\/\d{4}$/'],
-                'semester'     => 'required|in:1,2',
-                'bobot_harian' => 'required|integer|min:1|max:98',
-                'bobot_uts'    => 'required|integer|min:1|max:98',
-                'bobot_uas'    => 'required|integer|min:1|max:98',
-            ], [
-                'tahun_ajaran.regex' => 'Format tahun ajaran harus YYYY/YYYY.',
-                'semester.in'        => 'Semester harus 1 atau 2.',
-            ]);
+        $d = $request->validate($this->wajibPeriode() + array_fill_keys(self::BOBOT, 'required|integer|min:1|max:98'), self::PESAN_PERIODE);
+        $this->pastikanSeratus($d);
 
-            if ($validate->fails()) {
-                return $this->response($validate->errors()->first(), Response::HTTP_UNPROCESSABLE_ENTITY, $validate->errors());
+        return Kunci::pegang('bobot', function () use ($d) {
+            if (PengaturanNilai::where(['tahun_ajaran' => $d['tahun_ajaran'], 'semester' => $d['semester']])->exists()) {
+                throw new Tolak("Pengaturan nilai untuk semester {$d['semester']} tahun ajaran {$d['tahun_ajaran']} sudah ada. Ubah lewat tombol Edit.", 409);
             }
+            $record = PengaturanNilai::create($d);
 
-            $total = $request->bobot_harian + $request->bobot_uts + $request->bobot_uas;
-            if ($total !== 100) {
-                return $this->response("Total bobot harus 100 (saat ini: {$total}).", Response::HTTP_UNPROCESSABLE_ENTITY);
-            }
-
-            $existing = PengaturanNilai::where('tahun_ajaran', $request->tahun_ajaran)
-                ->where('semester', $request->semester)->first();
-            if ($existing) {
-                return $this->response(
-                    "Pengaturan nilai untuk semester {$request->semester} tahun ajaran {$request->tahun_ajaran} sudah ada. Ubah lewat tombol Edit.",
-                    Response::HTTP_CONFLICT
-                );
-            }
-
-            // Nilai semester ini yang sudah terhitung memakai bobot BAWAAN (40/30/30) —
-            // ikut dihitung ulang dengan bobot baru.
-            [$record, $dihitung] = DB::transaction(function () use ($request) {
-                $record = PengaturanNilai::create($request->only(['tahun_ajaran', 'semester', 'bobot_harian', 'bobot_uts', 'bobot_uas']));
-                return [$record, $this->hitungUlangNilaiAkhir($record)];
-            });
-
-            return $this->response("Pengaturan nilai berhasil disimpan.", Response::HTTP_CREATED,
-                $this->toApiArray($record) + ['nilaiDihitungUlang' => $dihitung]);
-        } catch (Exception $e) {
-            return $this->response($e->getMessage(), Response::HTTP_INTERNAL_SERVER_ERROR);
-        }
+            return $this->response('Pengaturan nilai berhasil disimpan.', 201, $this->baris($record) + ['nilaiDihitungUlang' => $this->hitungUlang($record)]);
+        });
     }
 
-    // PATCH /pengaturan-nilai/{id}
     public function update(Request $request, $id)
     {
-        try {
-            $record = PengaturanNilai::find($id);
-            if (!$record) {
-                return $this->response("Pengaturan nilai dengan id:{$id} tidak ditemukan.", Response::HTTP_NOT_FOUND);
-            }
+        $record = $this->cari(PengaturanNilai::class, $id, "Pengaturan nilai dengan id:{$id} tidak ditemukan.");
+        $d = $request->validate(array_fill_keys(self::BOBOT, 'sometimes|integer|min:1|max:98')) + $record->only(self::BOBOT);
+        $this->pastikanSeratus($d);
 
-            $validate = Validator::make($request->all(), [
-                'bobot_harian' => 'sometimes|integer|min:1|max:98',
-                'bobot_uts'    => 'sometimes|integer|min:1|max:98',
-                'bobot_uas'    => 'sometimes|integer|min:1|max:98',
-            ]);
-            if ($validate->fails()) {
-                return $this->response($validate->errors()->first(), Response::HTTP_UNPROCESSABLE_ENTITY, $validate->errors());
-            }
+        return Kunci::pegang('bobot', function () use ($record, $d) {
+            $record->update($d);
 
-            $bobotHarian = $request->input('bobot_harian', $record->bobot_harian);
-            $bobotUts    = $request->input('bobot_uts',    $record->bobot_uts);
-            $bobotUas    = $request->input('bobot_uas',    $record->bobot_uas);
-            $total = $bobotHarian + $bobotUts + $bobotUas;
+            return $this->response('Pengaturan nilai berhasil diperbarui.', 200, $this->baris($record->fresh()) + ['nilaiDihitungUlang' => $this->hitungUlang($record)]);
+        });
+    }
 
-            if ($total !== 100) {
-                return $this->response("Total bobot harus 100 (saat ini: {$total}).", Response::HTTP_UNPROCESSABLE_ENTITY);
-            }
-
-            // nilai_akhir tersimpan per nilai. Dulu bobot baru hanya berlaku untuk nilai
-            // yang diinput SESUDAHNYA — raport & ranking satu semester jadi campuran dua
-            // rumus tanpa ada yang tahu. Kini semua nilai semester ini dihitung ulang.
-            $dihitung = DB::transaction(function () use ($record, $bobotHarian, $bobotUts, $bobotUas) {
-                $record->update(['bobot_harian' => $bobotHarian, 'bobot_uts' => $bobotUts, 'bobot_uas' => $bobotUas]);
-                return $this->hitungUlangNilaiAkhir($record->fresh());
-            });
-
-            return $this->response("Pengaturan nilai berhasil diperbarui.", Response::HTTP_OK,
-                $this->toApiArray($record->fresh()) + ['nilaiDihitungUlang' => $dihitung]);
-        } catch (Exception $e) {
-            return $this->response($e->getMessage(), Response::HTTP_INTERNAL_SERVER_ERROR);
+    private function pastikanSeratus(array $d): void
+    {
+        $total = (int) ($d['bobot_harian'] + $d['bobot_uts'] + $d['bobot_uas']);
+        if ($total !== 100) {
+            throw new Tolak("Total bobot harus 100 (saat ini: {$total}).");
         }
     }
 
     /**
-     * Hitung ulang nilai_akhir semua nilai di semester pengaturan ini (semester dibaca dari
-     * pengampunya, sama dengan saat nilai diinput). Komponen belum lengkap tetap null.
-     * Mengembalikan jumlah nilai yang BERUBAH.
+     * nilai_akhir tersimpan per nilai, jadi bobot baru harus diterapkan ke SEMUA nilai semester itu;
+     * kalau tidak, raport & ranking menjadi campuran dua rumus tanpa ada yang tahu. Satu UPDATE
+     * beraritmetika DECIMAL (eksak) — hasilnya sama dengan Nilai::hitungAkhir (dijaga NilaiTest).
+     *
+     * @return int jumlah nilai yang BERUBAH; komponen belum lengkap tetap null
      */
-    private function hitungUlangNilaiAkhir(PengaturanNilai $p): int
+    private function hitungUlang(PengaturanNilai $p): int
     {
-        $berubah = 0;
-        Nilai::whereHas('pengampuMapel', fn ($q) => $q->where('tahun_ajaran', $p->tahun_ajaran)->where('semester', $p->semester))
-            ->chunkById(200, function ($daftar) use ($p, &$berubah) {
-                foreach ($daftar as $n) {
-                    $baru = Nilai::hitungAkhir($n->nilai_harian, $n->nilai_uts, $n->nilai_uas,
-                        (int) $p->bobot_harian, (int) $p->bobot_uts, (int) $p->bobot_uas);
-                    if ($baru !== $n->nilai_akhir) {
-                        $n->update(['nilai_akhir' => $baru]);
-                        $berubah++;
-                    }
-                }
-            });
+        $baru = 'ROUND((n.nilai_harian * ? + n.nilai_uts * ? + n.nilai_uas * ?) / 100, 2)';
+        $b    = [$p->bobot_harian, $p->bobot_uts, $p->bobot_uas];
 
-        return $berubah;
+        return DB::update("UPDATE nilai n JOIN pengampu_mapels pm ON pm.id = n.pengampu_mapel_id AND pm.deleted_at IS NULL
+            SET n.nilai_akhir = {$baru}, n.updated_at = ?
+            WHERE n.deleted_at IS NULL AND pm.tahun_ajaran = ? AND pm.semester = ? AND NOT (n.nilai_akhir <=> {$baru})",
+            [...$b, now(), $p->tahun_ajaran, (string) $p->semester, ...$b]);
     }
 
-    private function toApiArray($record): array
+    protected function baris(mixed $r): array
     {
         return [
-            'idPengaturan' => $record->id,
-            'tahunAjaran'  => $record->tahun_ajaran,
-            'semester'     => (int) $record->semester,
-            'bobotHarian'  => (int) $record->bobot_harian,
-            'bobotUts'     => (int) $record->bobot_uts,
-            'bobotUas'     => (int) $record->bobot_uas,
+            'idPengaturan' => $r->id,
+            'tahunAjaran'  => $r->tahun_ajaran,
+            'semester'     => $r->semester,
+            'bobotHarian'  => $r->bobot_harian,
+            'bobotUts'     => $r->bobot_uts,
+            'bobotUas'     => $r->bobot_uas,
         ];
     }
 }

@@ -11,9 +11,7 @@ class JadwalPelajaran extends Model
 
     protected $table = 'jadwal_pelajaran';
 
-    protected $fillable = [
-        'pengampu_mapel_id', 'hari', 'jam_mulai_id', 'jam_selesai_id', 'ruangan', 'catatan',
-    ];
+    protected $fillable = ['pengampu_mapel_id', 'hari', 'jam_mulai_id', 'jam_selesai_id', 'ruangan', 'catatan'];
 
     public function pengampuMapel()
     {
@@ -28,5 +26,24 @@ class JadwalPelajaran extends Model
     public function jamSelesai()
     {
         return $this->belongsTo(JamPelajaran::class, 'jam_selesai_id');
+    }
+
+    /**
+     * Apakah pemilik ($kolom = kelas_id | guru_id) sudah punya jadwal lain yang beririsan dengan
+     * ke-$mulai s.d. ke-$selesai pada hari & semester penugasan $p? Kedua ujungnya INKLUSIF:
+     * ke-1 s.d. ke-1 = satu jam pelajaran.
+     */
+    public static function bentrok(string $kolom, int|string $pemilik, PengampuMapel $p, string $hari, int $mulai, int $selesai, ?int $kecuali = null): bool
+    {
+        return static::query()
+            ->join('pengampu_mapels as pm', 'pengampu_mapel_id', '=', 'pm.id')
+            ->join('jam_pelajaran as jm', 'jam_mulai_id', '=', 'jm.id')
+            ->join('jam_pelajaran as js', 'jam_selesai_id', '=', 'js.id')
+            ->whereNull('pm.deleted_at')
+            ->where(["pm.{$kolom}" => $pemilik, 'pm.tahun_ajaran' => $p->tahun_ajaran, 'pm.semester' => $p->semester, 'jadwal_pelajaran.hari' => $hari])
+            ->where('jm.ke', '<=', $selesai)
+            ->where('js.ke', '>=', $mulai)
+            ->when($kecuali, fn ($q) => $q->where('jadwal_pelajaran.id', '!=', $kecuali))
+            ->exists();
     }
 }

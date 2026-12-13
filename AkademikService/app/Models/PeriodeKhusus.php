@@ -11,34 +11,26 @@ class PeriodeKhusus extends Model
 
     protected $table = 'periode_khusus';
 
-    protected $fillable = [
-        'nama', 'tahun_ajaran', 'semester', 'jenis',
-        'berlaku_dari', 'berlaku_sampai', 'kbm_normal', 'keterangan',
-    ];
+    protected $fillable = ['nama', 'tahun_ajaran', 'semester', 'jenis', 'berlaku_dari', 'berlaku_sampai', 'kbm_normal', 'keterangan'];
 
-    protected $casts = [
-        'semester'       => 'integer',
-        'berlaku_dari'   => 'date',
-        'berlaku_sampai' => 'date',
-        'kbm_normal'     => 'boolean',
-    ];
+    protected $casts = ['semester' => 'integer', 'berlaku_dari' => 'date', 'berlaku_sampai' => 'date', 'kbm_normal' => 'boolean'];
 
-    /**
-     * Periode yang berlaku pada sebuah tanggal.
-     * Kalau beberapa periode bertumpuk (mis. libur 1 hari di tengah Ramadan),
-     * yang menang adalah rentang TERPENDEK — paling spesifik.
-     */
+    /** Periode yang berlaku pada tanggal itu. Bertumpuk (libur sehari di tengah Ramadan) -> rentang TERPENDEK menang. */
     public static function untukTanggal(string $tanggal): ?self
     {
-        return static::whereDate('berlaku_dari', '<=', $tanggal)
-            ->whereDate('berlaku_sampai', '>=', $tanggal)
-            ->orderByRaw('DATEDIFF(berlaku_sampai, berlaku_dari) ASC')
+        return static::where('berlaku_dari', '<=', $tanggal)
+            ->where('berlaku_sampai', '>=', $tanggal)
+            ->orderByRaw('DATEDIFF(berlaku_sampai, berlaku_dari)')
             ->orderByDesc('id')
             ->first();
     }
 
-    public function isLibur(): bool
+    /** Ringkasan untuk respons lain yang menyebut periode ini. */
+    public function ringkas(): array
     {
-        return $this->jenis === 'libur';
+        return [
+            'idPeriode' => $this->id, 'nama' => $this->nama, 'jenis' => $this->jenis,
+            'berlakuDari' => $this->berlaku_dari->toDateString(), 'berlakuSampai' => $this->berlaku_sampai->toDateString(),
+        ];
     }
 }

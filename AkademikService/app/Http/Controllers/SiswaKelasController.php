@@ -2,339 +2,98 @@
 
 namespace App\Http\Controllers;
 
-use Exception;
-use Illuminate\Http\Request;
-use Illuminate\Http\Response;
-use Illuminate\Support\Facades\Validator;
 use App\Models\SiswaKelas;
-use App\Traits\ApiResponser;
-use App\Traits\PaginasiRiwayat;
+use Bersama\Kunci;
+use Bersama\Tolak;
+use Illuminate\Http\Request;
 
-class SiswaKelasController extends Controller
+class SiswaKelasController extends Penugasan
 {
-    use ApiResponser, PaginasiRiwayat;
+    protected const MODEL = SiswaKelas::class;
+
+    protected const PETA = ['id' => 'idSiswaKelas', 'siswa_id' => 'siswaId', 'kelas_id' => 'kelasId'];
+
+    protected const SEBUTAN = 'pembagian kelas';
 
     public function assign(Request $request)
     {
-        try {
-            $validate = Validator::make($request->all(), [
-                'siswa_id'    => 'required|integer|min:1',
-                'kelas_id'    => 'required|integer|min:1',
-                'tahun_ajaran' => ['required', 'regex:/^\d{4}\/\d{4}$/'],
-                'semester'    => 'required|in:1,2',
-                'limit_siswa' => 'required|integer|min:1',
-            ], [
-                'tahun_ajaran.regex'  => 'Format tahun ajaran harus YYYY/YYYY, contoh: 2024/2025.',
-                'semester.in'         => 'Semester harus 1 atau 2.',
-            ]);
+        $d = $request->validate([
+            'siswa_id' => 'required|integer|min:1',
+            'kelas_id' => 'required|integer|min:1',
+            ...$this->wajibPeriode(),
+            'limit_siswa' => 'required|integer|min:1',
+        ], self::PESAN_PERIODE);
 
-            if ($validate->fails()) {
-                return $this->response($validate->errors()->first(), Response::HTTP_UNPROCESSABLE_ENTITY, $validate->errors());
-            }
-
-            // Cek siswa sudah terdaftar di kelas lain pada semester ini.
-            // withTrashed() diperlukan agar soft-deleted record tidak memicu SQL unique constraint error.
-            $existing = SiswaKelas::withTrashed()
-                ->where('siswa_id', $request->siswa_id)
-                ->where('tahun_ajaran', $request->tahun_ajaran)
-                ->where('semester', $request->semester)
-                ->first();
-
-            if ($existing) {
-                if (!$existing->trashed()) {
-                    return $this->response(
-                        "Siswa sudah terdaftar di kelas lain pada semester {$request->semester} tahun ajaran {$request->tahun_ajaran}.",
-                        Response::HTTP_CONFLICT
-                    );
-                }
-                // Record pernah dihapus: cek kapasitas kelas tujuan, lalu restore dengan kelas baru
-                $jumlahSiswa = SiswaKelas::where('kelas_id', $request->kelas_id)
-                    ->where('tahun_ajaran', $request->tahun_ajaran)
-                    ->where('semester', $request->semester)
-                    ->count();
-                if ($jumlahSiswa >= $request->limit_siswa) {
-                    return $this->response(
-                        "Kelas sudah penuh. Kapasitas maksimal: {$request->limit_siswa} siswa.",
-                        Response::HTTP_CONFLICT
-                    );
-                }
-                $existing->restore();
-                $existing->update(['kelas_id' => $request->kelas_id]);
-                return $this->response(
-                    "Siswa berhasil ditambahkan ke kelas.",
-                    Response::HTTP_CREATED,
-                    $this->toApiArray($existing->fresh()->toArray())
-                );
-            }
-
-            // Cek kapasitas kelas
-            $jumlahSiswa = SiswaKelas::where('kelas_id', $request->kelas_id)
-                ->where('tahun_ajaran', $request->tahun_ajaran)
-                ->where('semester', $request->semester)
-                ->count();
-
-            if ($jumlahSiswa >= $request->limit_siswa) {
-                return $this->response(
-                    "Kelas sudah penuh. Kapasitas maksimal: {$request->limit_siswa} siswa.",
-                    Response::HTTP_CONFLICT
-                );
-            }
-
-            $record = SiswaKelas::create([
-                'siswa_id'     => $request->siswa_id,
-                'kelas_id'     => $request->kelas_id,
-                'tahun_ajaran' => $request->tahun_ajaran,
-                'semester'     => $request->semester,
-            ]);
-
-            return $this->response(
-                "Siswa berhasil ditambahkan ke kelas.",
-                Response::HTTP_CREATED,
-                $this->toApiArray($record->toArray())
-            );
-        } catch (Exception $e) {
-            return $this->response($e->getMessage(), Response::HTTP_INTERNAL_SERVER_ERROR);
-        }
+        return $this->tetapkan(
+            ['siswa_id' => $d['siswa_id'], 'tahun_ajaran' => $d['tahun_ajaran'], 'semester' => $d['semester']],
+            ['kelas_id' => $d['kelas_id']],
+            "Siswa sudah terdaftar di kelas lain pada semester {$d['semester']} tahun ajaran {$d['tahun_ajaran']}.",
+            'Siswa berhasil ditambahkan ke kelas.',
+            fn () => $this->pastikanMuat($d['kelas_id'], $d['tahun_ajaran'], $d['semester'], $d['limit_siswa'], 'Kelas'),
+        );
     }
 
     // Pindah kelas dalam semester yang sama — record di-update, tidak di-hapus
     public function pindahKelas(Request $request, $id)
     {
-        try {
-            $record = SiswaKelas::find($id);
-            if (!$record) {
-                return $this->response("Data pembagian kelas dengan id:{$id} tidak ditemukan.", Response::HTTP_NOT_FOUND);
+        $this->milik($id);
+        $d = $request->validate(['kelas_id' => 'required|integer|min:1', 'limit_siswa' => 'required|integer|min:1']);
+
+        return Kunci::pegang('penugasan', function () use ($d, $id) {
+            $record = $this->milik($id);
+            if ((int) $d['kelas_id'] === (int) $record->kelas_id) {
+                throw new Tolak('Siswa sudah berada di kelas yang sama.', 409);
             }
+            $this->pastikanMuat($d['kelas_id'], $record->tahun_ajaran, $record->semester, $d['limit_siswa'], 'Kelas tujuan');
+            $record->update(['kelas_id' => $d['kelas_id']]);
 
-            $validate = Validator::make($request->all(), [
-                'kelas_id'    => 'required|integer|min:1',
-                'limit_siswa' => 'required|integer|min:1',
-            ]);
+            return $this->response("Siswa berhasil dipindah ke kelas id:{$d['kelas_id']}.", 200, $this->baris($record->fresh()));
+        });
+    }
 
-            if ($validate->fails()) {
-                return $this->response($validate->errors()->first(), Response::HTTP_UNPROCESSABLE_ENTITY, $validate->errors());
-            }
-
-            if ((int) $request->kelas_id === (int) $record->kelas_id) {
-                return $this->response("Siswa sudah berada di kelas yang sama.", Response::HTTP_CONFLICT);
-            }
-
-            $jumlahSiswa = SiswaKelas::where('kelas_id', $request->kelas_id)
-                ->where('tahun_ajaran', $record->tahun_ajaran)
-                ->where('semester', $record->semester)
-                ->count();
-
-            if ($jumlahSiswa >= $request->limit_siswa) {
-                return $this->response(
-                    "Kelas tujuan sudah penuh. Kapasitas maksimal: {$request->limit_siswa} siswa.",
-                    Response::HTTP_CONFLICT
-                );
-            }
-
-            $record->update(['kelas_id' => $request->kelas_id]);
-
-            return $this->response(
-                "Siswa berhasil dipindah ke kelas id:{$request->kelas_id}.",
-                Response::HTTP_OK,
-                $this->toApiArray($record->fresh()->toArray())
-            );
-        } catch (Exception $e) {
-            return $this->response($e->getMessage(), Response::HTTP_INTERNAL_SERVER_ERROR);
+    private function pastikanMuat($kelasId, string $ta, $semester, $limit, string $sebutan): void
+    {
+        if (SiswaKelas::where(['kelas_id' => $kelasId, 'tahun_ajaran' => $ta, 'semester' => $semester])->count() >= $limit) {
+            throw new Tolak("{$sebutan} sudah penuh. Kapasitas maksimal: {$limit} siswa.", 409);
         }
     }
 
-    // Batalkan pembagian kelas — data disimpan (soft delete) untuk keperluan pencatatan
-    public function removeSiswa(Request $request, $id)
+    public function removeSiswa($id)
     {
-        try {
-            $record = SiswaKelas::find($id);
-            if (!$record) {
-                return $this->response("Data pembagian kelas dengan id:{$id} tidak ditemukan.", Response::HTTP_NOT_FOUND);
-            }
+        $this->milik($id)->delete();
 
-            $record->delete();
-
-            return $this->response("Siswa berhasil dikeluarkan dari kelas.", Response::HTTP_ACCEPTED);
-        } catch (Exception $e) {
-            return $this->response($e->getMessage(), Response::HTTP_INTERNAL_SERVER_ERROR);
-        }
+        return $this->response('Siswa berhasil dikeluarkan dari kelas.', 202);
     }
 
     public function getSiswaByKelas(Request $request, $kelasId)
     {
-        try {
-            $validate = Validator::make($request->all(), [
-                'tahun_ajaran' => ['nullable', 'regex:/^\d{4}\/\d{4}$/'],
-                'semester'     => 'nullable|in:1,2',
-            ]);
-
-            if ($validate->fails()) {
-                return $this->response($validate->errors()->first(), Response::HTTP_UNPROCESSABLE_ENTITY, $validate->errors());
-            }
-
-            $query = SiswaKelas::where('kelas_id', $kelasId);
-
-            if ($request->filled('tahun_ajaran')) {
-                $query->where('tahun_ajaran', $request->tahun_ajaran);
-            }
-            if ($request->filled('semester')) {
-                $query->where('semester', $request->semester);
-            }
-
-            $records = $query->get()->map(fn($r) => $this->toApiArray($r->toArray()));
-
-            return $this->response("Daftar siswa di kelas id:{$kelasId}.", Response::HTTP_OK, $records);
-        } catch (Exception $e) {
-            return $this->response($e->getMessage(), Response::HTTP_INTERNAL_SERVER_ERROR);
-        }
+        return $this->daftar($request, SiswaKelas::where('kelas_id', $kelasId), "Daftar siswa di kelas id:{$kelasId}.");
     }
 
     public function getKelasBySiswa(Request $request, $siswaId)
     {
-        try {
-            $validate = Validator::make($request->all(), [
-                'tahun_ajaran' => ['nullable', 'regex:/^\d{4}\/\d{4}$/'],
-                'semester'     => 'nullable|in:1,2',
-            ]);
-
-            if ($validate->fails()) {
-                return $this->response($validate->errors()->first(), Response::HTTP_UNPROCESSABLE_ENTITY, $validate->errors());
-            }
-
-            $query = SiswaKelas::where('siswa_id', $siswaId);
-
-            if ($request->filled('tahun_ajaran')) {
-                $query->where('tahun_ajaran', $request->tahun_ajaran);
-            }
-            if ($request->filled('semester')) {
-                $query->where('semester', $request->semester);
-            }
-
-            $records = $query->get()->map(fn($r) => $this->toApiArray($r->toArray()));
-
-            return $this->response("Riwayat kelas siswa id:{$siswaId}.", Response::HTTP_OK, $records);
-        } catch (Exception $e) {
-            return $this->response($e->getMessage(), Response::HTTP_INTERNAL_SERVER_ERROR);
-        }
+        return $this->daftar($request, SiswaKelas::where('siswa_id', $siswaId), "Riwayat kelas siswa id:{$siswaId}.");
     }
 
-    // Riwayat lengkap termasuk data yang sudah dibatalkan (soft-deleted)
     public function getRiwayatSiswa(Request $request, $siswaId)
     {
-        try {
-            $validate = Validator::make($request->all(), array_merge([
-                'tahun_ajaran' => ['nullable', 'regex:/^\d{4}\/\d{4}$/'],
-                'semester'     => 'nullable|in:1,2',
-            ], $this->aturanPaginasi()));
-
-            if ($validate->fails()) {
-                return $this->response($validate->errors()->first(), Response::HTTP_UNPROCESSABLE_ENTITY, $validate->errors());
-            }
-
-            $query = SiswaKelas::withTrashed()->where('siswa_id', $siswaId);
-
-            if ($request->filled('tahun_ajaran')) {
-                $query->where('tahun_ajaran', $request->tahun_ajaran);
-            }
-            if ($request->filled('semester')) {
-                $query->where('semester', $request->semester);
-            }
-
-            $records = $this->hasilRiwayat(
-                $request,
-                // Terbaru -> terlama. Klien sudah menyortir sendiri (app commit 2ef8580),
-                // tapi menyortir di sini membuatnya benar juga saat BERPAGINASI: dengan
-                // paginasi klien hanya memegang satu halaman, jadi sortir sisi-klien
-                // hanya mengurutkan halaman itu, bukan keseluruhan.
-                $query->orderByDesc('tahun_ajaran')->orderByDesc('semester')->orderByDesc('id'),
-                fn($r) => $this->toApiArray($r)
-            );
-
-            return $this->response("Riwayat lengkap kelas siswa id:{$siswaId}.", Response::HTTP_OK, $records);
-        } catch (Exception $e) {
-            return $this->response($e->getMessage(), Response::HTTP_INTERNAL_SERVER_ERROR);
-        }
+        return $this->riwayat($request, SiswaKelas::where('siswa_id', $siswaId), "Riwayat lengkap kelas siswa id:{$siswaId}.");
     }
 
     public function getRiwayatKelas(Request $request, $kelasId)
     {
-        try {
-            $validate = Validator::make($request->all(), array_merge([
-                'tahun_ajaran' => ['nullable', 'regex:/^\d{4}\/\d{4}$/'],
-                'semester'     => 'nullable|in:1,2',
-            ], $this->aturanPaginasi()));
-
-            if ($validate->fails()) {
-                return $this->response($validate->errors()->first(), Response::HTTP_UNPROCESSABLE_ENTITY, $validate->errors());
-            }
-
-            $query = SiswaKelas::withTrashed()->where('kelas_id', $kelasId);
-
-            if ($request->filled('tahun_ajaran')) {
-                $query->where('tahun_ajaran', $request->tahun_ajaran);
-            }
-            if ($request->filled('semester')) {
-                $query->where('semester', $request->semester);
-            }
-
-            $records = $this->hasilRiwayat(
-                $request,
-                // Terbaru -> terlama. Klien sudah menyortir sendiri (app commit 2ef8580),
-                // tapi menyortir di sini membuatnya benar juga saat BERPAGINASI: dengan
-                // paginasi klien hanya memegang satu halaman, jadi sortir sisi-klien
-                // hanya mengurutkan halaman itu, bukan keseluruhan.
-                $query->orderByDesc('tahun_ajaran')->orderByDesc('semester')->orderByDesc('id'),
-                fn($r) => $this->toApiArray($r)
-            );
-
-            return $this->response("Riwayat lengkap siswa di kelas id:{$kelasId}.", Response::HTTP_OK, $records);
-        } catch (Exception $e) {
-            return $this->response($e->getMessage(), Response::HTTP_INTERNAL_SERVER_ERROR);
-        }
+        return $this->riwayat($request, SiswaKelas::where('kelas_id', $kelasId), "Riwayat lengkap siswa di kelas id:{$kelasId}.");
     }
 
-    // Kembalikan daftar siswa_id yang sudah terdaftar di kelas untuk semester tertentu.
-    // Dipanggil dari Gateway saat menghitung siswa yang belum terdaftar (cross-service diff).
+    // Semua siswa_id yang sudah punya kelas pada semester itu (Gateway mencari selisihnya dengan daftar siswa).
     public function getSiswaTerdaftar(Request $request)
     {
-        try {
-            $validate = Validator::make($request->all(), [
-                'tahun_ajaran' => ['required', 'regex:/^\d{4}\/\d{4}$/'],
-                'semester'     => 'required|in:1,2',
-            ], [
-                'tahun_ajaran.regex' => 'Format tahun ajaran harus YYYY/YYYY, contoh: 2024/2025.',
-                'semester.in'        => 'Semester harus 1 atau 2.',
-            ]);
+        $d = $request->validate($this->wajibPeriode(), self::PESAN_PERIODE);
 
-            if ($validate->fails()) {
-                return $this->response($validate->errors()->first(), Response::HTTP_UNPROCESSABLE_ENTITY, $validate->errors());
-            }
-
-            $siswaIds = SiswaKelas::where('tahun_ajaran', $request->tahun_ajaran)
-                ->where('semester', $request->semester)
-                ->pluck('siswa_id')
-                ->unique()
-                ->values();
-
-            return $this->response(
-                "Siswa terdaftar semester {$request->semester} tahun ajaran {$request->tahun_ajaran}.",
-                Response::HTTP_OK,
-                $siswaIds
-            );
-        } catch (Exception $e) {
-            return $this->response($e->getMessage(), Response::HTTP_INTERNAL_SERVER_ERROR);
-        }
-    }
-
-    private function toApiArray(array $data): array
-    {
-        return array_filter([
-            'idSiswaKelas' => $data['id']          ?? null,
-            'siswaId'      => $data['siswa_id']     ?? null,
-            'kelasId'      => $data['kelas_id']     ?? null,
-            'tahunAjaran'  => $data['tahun_ajaran'] ?? null,
-            'semester'     => $data['semester']     ?? null,
-            'deletedAt'    => $data['deleted_at']   ?? null,
-        ], fn($v) => $v !== null);
+        return $this->response(
+            "Siswa terdaftar semester {$d['semester']} tahun ajaran {$d['tahun_ajaran']}.",
+            200,
+            SiswaKelas::where($d)->pluck('siswa_id')
+        );
     }
 }

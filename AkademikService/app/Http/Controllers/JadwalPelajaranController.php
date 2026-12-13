@@ -2,534 +2,204 @@
 
 namespace App\Http\Controllers;
 
-use Carbon\Carbon;
-use Exception;
-use Illuminate\Http\Request;
-use Illuminate\Http\Response;
-use Illuminate\Support\Facades\DB;
-use Illuminate\Support\Facades\Validator;
 use App\Models\JadwalPelajaran;
 use App\Models\JamPelajaran;
 use App\Models\PengampuMapel;
 use App\Models\PeriodeKhusus;
-use App\Traits\ApiResponser;
+use App\Models\SiswaKelas;
+use Bersama\Kunci;
+use Bersama\Tolak;
+use Illuminate\Database\Eloquent\Builder;
+use Illuminate\Http\Request;
 
 class JadwalPelajaranController extends Controller
 {
-    use ApiResponser;
+    private const ISI = ['jamMulai', 'jamSelesai', 'pengampuMapel'];
 
-    private const TZ = 'Asia/Jakarta';
+    private const PESAN = ['hari.in' => 'Hari harus Senin, Selasa, Rabu, Kamis, atau Jumat.'];
+
+    private function aturan(string $wajib): array
+    {
+        return [
+            'hari'           => $wajib . 'in:Senin,Selasa,Rabu,Kamis,Jumat',
+            'jam_mulai_id'   => $wajib . 'integer|min:1',
+            'jam_selesai_id' => $wajib . 'integer|min:1',
+            'ruangan'        => 'nullable|string|max:50',
+            'catatan'        => 'nullable|string|max:500',
+        ];
+    }
 
     public function store(Request $request)
     {
-        try {
-            $validate = Validator::make($request->all(), [
-                'pengampu_mapel_id' => 'required|integer|min:1',
-                'hari'              => 'required|in:Senin,Selasa,Rabu,Kamis,Jumat',
-                'jam_mulai_id'      => 'required|integer|min:1',
-                'jam_selesai_id'    => 'required|integer|min:1',
-                'ruangan'           => 'nullable|string|max:50',
-                'catatan'           => 'nullable|string|max:500',
-            ], [
-                'hari.in' => 'Hari harus Senin, Selasa, Rabu, Kamis, atau Jumat.',
-            ]);
+        $d = $request->validate(['pengampu_mapel_id' => 'required|integer|min:1'] + $this->aturan('required|'), self::PESAN);
 
-            if ($validate->fails()) {
-                return $this->response($validate->errors()->first(), Response::HTTP_UNPROCESSABLE_ENTITY, $validate->errors());
-            }
+        return Kunci::pegang('jadwal', function () use ($d) {
+            $pengampu = $this->cari(PengampuMapel::class, $d['pengampu_mapel_id'], "Data pengampu mapel dengan id:{$d['pengampu_mapel_id']} tidak ditemukan.");
+            $this->pastikanKosong($pengampu, $d['hari'], $d['jam_mulai_id'], $d['jam_selesai_id']);
 
-            $pengampu = PengampuMapel::find($request->pengampu_mapel_id);
-            if (!$pengampu) {
-                return $this->response("Data pengampu mapel dengan id:{$request->pengampu_mapel_id} tidak ditemukan.", Response::HTTP_NOT_FOUND);
-            }
+            // Baris terhapus dengan slot yang sama dihidupkan lagi: indeks uniknya ikut menghitungnya.
+            $kunci  = array_intersect_key($d, ['pengampu_mapel_id' => 0, 'hari' => 0, 'jam_mulai_id' => 0]);
+            $record = JadwalPelajaran::withTrashed()->firstOrNew($kunci);
+            $record->forceFill(['deleted_at' => null, 'jam_selesai_id' => $d['jam_selesai_id'], 'ruangan' => $d['ruangan'] ?? null, 'catatan' => $d['catatan'] ?? null])->save();
 
-            $jamMulai   = JamPelajaran::find($request->jam_mulai_id);
-            $jamSelesai = JamPelajaran::find($request->jam_selesai_id);
-
-            if (!$jamMulai) {
-                return $this->response("Jam mulai dengan id:{$request->jam_mulai_id} tidak ditemukan.", Response::HTTP_NOT_FOUND);
-            }
-            if (!$jamSelesai) {
-                return $this->response("Jam selesai dengan id:{$request->jam_selesai_id} tidak ditemukan.", Response::HTTP_NOT_FOUND);
-            }
-            // Jam selesai INKLUSIF (07:00–09:15 = ke-1 s.d. ke-3), jadi ke-1 s.d. ke-1 = 1 JP
-            // yang sah (BK, Mulok). Cek bentrok di bawah juga inklusif (<= / >=).
-            if ($jamMulai->ke > $jamSelesai->ke) {
-                return $this->response("Jam selesai (ke-{$jamSelesai->ke}) tidak boleh sebelum jam mulai (ke-{$jamMulai->ke}).", Response::HTTP_UNPROCESSABLE_ENTITY);
-            }
-
-            if ($this->hasKelasConflict($pengampu->kelas_id, $pengampu->tahun_ajaran, $pengampu->semester, $request->hari, $jamMulai->ke, $jamSelesai->ke)) {
-                return $this->response(
-                    "Kelas ini sudah memiliki jadwal yang bentrok di hari {$request->hari} pada jam tersebut.",
-                    Response::HTTP_CONFLICT
-                );
-            }
-
-            if ($this->hasGuruConflict($pengampu->guru_id, $pengampu->tahun_ajaran, $pengampu->semester, $request->hari, $jamMulai->ke, $jamSelesai->ke)) {
-                return $this->response(
-                    "Guru ini sudah mengajar di tempat lain pada hari {$request->hari} jam tersebut.",
-                    Response::HTTP_CONFLICT
-                );
-            }
-
-            // Jika ada record soft-deleted dengan slot yang sama, restore dan update
-            // agar tidak melanggar unique constraint (pengampu_mapel_id, hari, jam_mulai_id)
-            $trashed = JadwalPelajaran::withTrashed()
-                ->where('pengampu_mapel_id', $request->pengampu_mapel_id)
-                ->where('hari', $request->hari)
-                ->where('jam_mulai_id', $request->jam_mulai_id)
-                ->first();
-
-            if ($trashed) {
-                $trashed->restore();
-                $trashed->update([
-                    'jam_selesai_id' => $request->jam_selesai_id,
-                    'ruangan'        => $request->ruangan,
-                    'catatan'        => $request->catatan,
-                ]);
-                $record = $trashed->fresh(['jamMulai', 'jamSelesai', 'pengampuMapel']);
-            } else {
-                $record = JadwalPelajaran::create([
-                    'pengampu_mapel_id' => $request->pengampu_mapel_id,
-                    'hari'              => $request->hari,
-                    'jam_mulai_id'      => $request->jam_mulai_id,
-                    'jam_selesai_id'    => $request->jam_selesai_id,
-                    'ruangan'           => $request->ruangan,
-                    'catatan'           => $request->catatan,
-                ]);
-                $record->load(['jamMulai', 'jamSelesai', 'pengampuMapel']);
-            }
-
-            return $this->response(
-                "Jadwal pelajaran berhasil ditambahkan.",
-                Response::HTTP_CREATED,
-                $this->toApiArray($record)
-            );
-        } catch (Exception $e) {
-            return $this->response($e->getMessage(), Response::HTTP_INTERNAL_SERVER_ERROR);
-        }
+            return $this->response('Jadwal pelajaran berhasil ditambahkan.', 201, $this->baris($record->load(self::ISI)));
+        });
     }
 
     public function update(Request $request, $id)
     {
-        try {
-            $record = JadwalPelajaran::find($id);
-            if (!$record) {
-                return $this->response("Jadwal pelajaran dengan id:{$id} tidak ditemukan.", Response::HTTP_NOT_FOUND);
-            }
-
-            $validate = Validator::make($request->all(), [
-                'hari'           => 'in:Senin,Selasa,Rabu,Kamis,Jumat',
-                'jam_mulai_id'   => 'integer|min:1',
-                'jam_selesai_id' => 'integer|min:1',
-                'ruangan'        => 'nullable|string|max:50',
-                'catatan'        => 'nullable|string|max:500',
-            ], [
-                'hari.in' => 'Hari harus Senin, Selasa, Rabu, Kamis, atau Jumat.',
-            ]);
-
-            if ($validate->fails()) {
-                return $this->response($validate->errors()->first(), Response::HTTP_UNPROCESSABLE_ENTITY, $validate->errors());
-            }
-
-            $hari      = $request->input('hari', $record->hari);
-            $mulaiId   = $request->input('jam_mulai_id', $record->jam_mulai_id);
-            $selesaiId = $request->input('jam_selesai_id', $record->jam_selesai_id);
-
-            // Jalankan cek bentrok hanya jika hari atau jam berubah
-            $hariAtauJamBerubah = $request->has('hari') || $request->has('jam_mulai_id') || $request->has('jam_selesai_id');
-
-            if ($hariAtauJamBerubah) {
-                $jamMulai   = JamPelajaran::find($mulaiId);
-                $jamSelesai = JamPelajaran::find($selesaiId);
-
-                if (!$jamMulai) {
-                    return $this->response("Jam mulai dengan id:{$mulaiId} tidak ditemukan.", Response::HTTP_NOT_FOUND);
-                }
-                if (!$jamSelesai) {
-                    return $this->response("Jam selesai dengan id:{$selesaiId} tidak ditemukan.", Response::HTTP_NOT_FOUND);
-                }
-                if ($jamMulai->ke > $jamSelesai->ke) {   // sama = 1 JP, sah (lihat store)
-                    return $this->response("Jam selesai (ke-{$jamSelesai->ke}) tidak boleh sebelum jam mulai (ke-{$jamMulai->ke}).", Response::HTTP_UNPROCESSABLE_ENTITY);
-                }
-
-                $pengampu = PengampuMapel::find($record->pengampu_mapel_id);
-
-                if ($this->hasKelasConflict($pengampu->kelas_id, $pengampu->tahun_ajaran, $pengampu->semester, $hari, $jamMulai->ke, $jamSelesai->ke, (int) $id)) {
-                    return $this->response(
-                        "Kelas ini sudah memiliki jadwal yang bentrok di hari {$hari} pada jam tersebut.",
-                        Response::HTTP_CONFLICT
-                    );
-                }
-
-                if ($this->hasGuruConflict($pengampu->guru_id, $pengampu->tahun_ajaran, $pengampu->semester, $hari, $jamMulai->ke, $jamSelesai->ke, (int) $id)) {
-                    return $this->response(
-                        "Guru ini sudah mengajar di tempat lain pada hari {$hari} jam tersebut.",
-                        Response::HTTP_CONFLICT
-                    );
-                }
-            }
-
-            $updateData = [];
-            if ($request->has('hari'))           $updateData['hari']           = $request->hari;
-            if ($request->has('jam_mulai_id'))   $updateData['jam_mulai_id']   = $request->jam_mulai_id;
-            if ($request->has('jam_selesai_id')) $updateData['jam_selesai_id'] = $request->jam_selesai_id;
-            if ($request->has('ruangan'))        $updateData['ruangan']        = $request->ruangan;
-            if ($request->has('catatan'))        $updateData['catatan']        = $request->catatan;
-
-            if (empty($updateData)) {
-                return $this->response('Tidak ada field yang diubah.', Response::HTTP_UNPROCESSABLE_ENTITY);
-            }
-
-            // Jika hari atau jam_mulai berubah, hapus permanent record soft-deleted
-            // yang memiliki key baru agar tidak melanggar unique constraint
-            if (array_key_exists('hari', $updateData) || array_key_exists('jam_mulai_id', $updateData)) {
-                $newHari    = $updateData['hari']         ?? $record->hari;
-                $newMulaiId = $updateData['jam_mulai_id'] ?? $record->jam_mulai_id;
-                JadwalPelajaran::withTrashed()
-                    ->where('pengampu_mapel_id', $record->pengampu_mapel_id)
-                    ->where('hari', $newHari)
-                    ->where('jam_mulai_id', $newMulaiId)
-                    ->where('id', '!=', (int) $id)
-                    ->whereNotNull('deleted_at')
-                    ->forceDelete();
-            }
-
-            $record->update($updateData);
-            $record->load(['jamMulai', 'jamSelesai', 'pengampuMapel']);
-
-            return $this->response(
-                "Jadwal pelajaran berhasil diperbarui.",
-                Response::HTTP_OK,
-                $this->toApiArray($record->fresh(['jamMulai', 'jamSelesai', 'pengampuMapel']))
-            );
-        } catch (Exception $e) {
-            return $this->response($e->getMessage(), Response::HTTP_INTERNAL_SERVER_ERROR);
+        $this->milik($id);
+        $d = $request->validate($this->aturan(''), self::PESAN);
+        if (!$d) {
+            throw new Tolak('Tidak ada field yang diubah.');
         }
+
+        return Kunci::pegang('jadwal', function () use ($d, $id) {
+            $record = $this->milik($id);
+            if (array_intersect_key($d, ['hari' => 0, 'jam_mulai_id' => 0, 'jam_selesai_id' => 0])) {
+                $baru = $d + $record->only(['hari', 'jam_mulai_id', 'jam_selesai_id']);
+                $this->pastikanKosong($record->pengampuMapel, $baru['hari'], $baru['jam_mulai_id'], $baru['jam_selesai_id'], (int) $id);
+                // Baris terhapus yang memegang slot baru ini akan melanggar indeks unik.
+                JadwalPelajaran::onlyTrashed()->whereKeyNot($id)->where('pengampu_mapel_id', $record->pengampu_mapel_id)
+                    ->where('hari', $baru['hari'])->where('jam_mulai_id', $baru['jam_mulai_id'])->forceDelete();
+            }
+            $record->update($d);
+
+            return $this->response('Jadwal pelajaran berhasil diperbarui.', 200, $this->baris($record->fresh(self::ISI)));
+        });
     }
 
     public function destroy($id)
     {
-        try {
-            $record = JadwalPelajaran::find($id);
-            if (!$record) {
-                return $this->response("Jadwal pelajaran dengan id:{$id} tidak ditemukan.", Response::HTTP_NOT_FOUND);
+        $this->milik($id)->delete();
+
+        return $this->response('Jadwal pelajaran berhasil dihapus.', 202);
+    }
+
+    private function milik($id): JadwalPelajaran
+    {
+        return $this->cari(JadwalPelajaran::class, $id, "Jadwal pelajaran dengan id:{$id} tidak ditemukan.");
+    }
+
+    private function pastikanKosong(PengampuMapel $p, string $hari, $mulaiId, $selesaiId, ?int $kecuali = null): void
+    {
+        $mulai   = $this->cari(JamPelajaran::class, $mulaiId, "Jam mulai dengan id:{$mulaiId} tidak ditemukan.");
+        $selesai = $this->cari(JamPelajaran::class, $selesaiId, "Jam selesai dengan id:{$selesaiId} tidak ditemukan.");
+        foreach ([$mulai, $selesai] as $j) {
+            // Jam periode hilang bersama periodenya; jadwal menunjuk slot NORMAL dan jam dindingnya
+            // otomatis mengikuti periode yang sedang berlaku.
+            if ($j->periode_id !== null) {
+                throw new Tolak("Jam ke-{$j->ke} ini milik periode khusus. Pilih jam dari set normal; saat periode berlaku jamnya menyesuaikan sendiri.");
             }
-
-            $record->delete();
-
-            return $this->response("Jadwal pelajaran berhasil dihapus.", Response::HTTP_ACCEPTED);
-        } catch (Exception $e) {
-            return $this->response($e->getMessage(), Response::HTTP_INTERNAL_SERVER_ERROR);
+        }
+        if ($mulai->ke > $selesai->ke) {
+            throw new Tolak("Jam selesai (ke-{$selesai->ke}) tidak boleh sebelum jam mulai (ke-{$mulai->ke}).");
+        }
+        if (JadwalPelajaran::bentrok('kelas_id', $p->kelas_id, $p, $hari, $mulai->ke, $selesai->ke, $kecuali)) {
+            throw new Tolak("Kelas ini sudah memiliki jadwal yang bentrok di hari {$hari} pada jam tersebut.", 409);
+        }
+        if (JadwalPelajaran::bentrok('guru_id', $p->guru_id, $p, $hari, $mulai->ke, $selesai->ke, $kecuali)) {
+            throw new Tolak("Guru ini sudah mengajar di tempat lain pada hari {$hari} jam tersebut.", 409);
         }
     }
 
-    // GET aktif untuk satu pengampu_mapel
-    public function getByPengampu(Request $request, $pengampuId)
+    // ── Baca. `pukul` mengikuti ?tanggal= (bawaan hari ini): saat Ramadan jamnya jam Ramadan ──
+
+    public function getByPengampu(Request $request, $id)
     {
-        try {
-            $this->setPeriodeDari($request);
-
-            $records = JadwalPelajaran::with(['jamMulai', 'jamSelesai', 'pengampuMapel'])
-                ->where('pengampu_mapel_id', $pengampuId)
-                ->orderByRaw("FIELD(hari,'Senin','Selasa','Rabu','Kamis','Jumat')")
-                ->orderBy('jam_mulai_id')
-                ->get()
-                ->map(fn($r) => $this->toApiArray($r));
-
-            return $this->response("Jadwal pengampu id:{$pengampuId}.", Response::HTTP_OK, $records);
-        } catch (Exception $e) {
-            return $this->response($e->getMessage(), Response::HTTP_INTERNAL_SERVER_ERROR);
-        }
+        return $this->jadwal($request, JadwalPelajaran::where('pengampu_mapel_id', $id), "Jadwal pengampu id:{$id}.");
     }
 
-    // GET aktif seluruh kelas — filter opsional: tahun_ajaran, semester
-    public function getByKelas(Request $request, $kelasId)
+    public function getRiwayatByPengampu(Request $request, $id)
     {
-        try {
-            $validate = Validator::make($request->all(), [
-                'tahun_ajaran' => ['nullable', 'regex:/^\d{4}\/\d{4}$/'],
-                'semester'     => 'nullable|in:1,2',
-            ]);
-            if ($validate->fails()) {
-                return $this->response($validate->errors()->first(), Response::HTTP_UNPROCESSABLE_ENTITY, $validate->errors());
-            }
-
-            $this->setPeriodeDari($request);
-
-            $records = JadwalPelajaran::with(['jamMulai', 'jamSelesai', 'pengampuMapel'])
-                ->whereHas('pengampuMapel', function ($q) use ($kelasId, $request) {
-                    $q->where('kelas_id', $kelasId);
-                    if ($request->filled('tahun_ajaran')) $q->where('tahun_ajaran', $request->tahun_ajaran);
-                    if ($request->filled('semester'))     $q->where('semester', $request->semester);
-                })
-                ->orderByRaw("FIELD(hari,'Senin','Selasa','Rabu','Kamis','Jumat')")
-                ->orderBy('jam_mulai_id')
-                ->get()
-                ->map(fn($r) => $this->toApiArray($r));
-
-            return $this->response("Jadwal kelas id:{$kelasId}.", Response::HTTP_OK, $records);
-        } catch (Exception $e) {
-            return $this->response($e->getMessage(), Response::HTTP_INTERNAL_SERVER_ERROR);
-        }
+        return $this->jadwal($request, JadwalPelajaran::withTrashed()->where('pengampu_mapel_id', $id), "Riwayat jadwal pengampu id:{$id}.", true);
     }
 
-    // GET aktif seluruh jadwal guru — filter opsional: tahun_ajaran, semester
-    public function getByGuru(Request $request, $guruId)
+    public function getByKelas(Request $request, $id)
     {
-        try {
-            $validate = Validator::make($request->all(), [
-                'tahun_ajaran' => ['nullable', 'regex:/^\d{4}\/\d{4}$/'],
-                'semester'     => 'nullable|in:1,2',
-            ]);
-            if ($validate->fails()) {
-                return $this->response($validate->errors()->first(), Response::HTTP_UNPROCESSABLE_ENTITY, $validate->errors());
-            }
-
-            $this->setPeriodeDari($request);
-
-            $records = JadwalPelajaran::with(['jamMulai', 'jamSelesai', 'pengampuMapel'])
-                ->whereHas('pengampuMapel', function ($q) use ($guruId, $request) {
-                    $q->where('guru_id', $guruId);
-                    if ($request->filled('tahun_ajaran')) $q->where('tahun_ajaran', $request->tahun_ajaran);
-                    if ($request->filled('semester'))     $q->where('semester', $request->semester);
-                })
-                ->orderByRaw("FIELD(hari,'Senin','Selasa','Rabu','Kamis','Jumat')")
-                ->orderBy('jam_mulai_id')
-                ->get()
-                ->map(fn($r) => $this->toApiArray($r));
-
-            return $this->response("Jadwal guru id:{$guruId}.", Response::HTTP_OK, $records);
-        } catch (Exception $e) {
-            return $this->response($e->getMessage(), Response::HTTP_INTERNAL_SERVER_ERROR);
-        }
+        return $this->milikPengampu($request, 'kelas_id', $id, "Jadwal kelas id:{$id}.");
     }
 
-    // GET aktif jadwal untuk seorang siswa — via kelas aktif di siswa_kelas
-    public function getBySiswa(Request $request, $siswaId)
+    public function getByGuru(Request $request, $id)
     {
-        try {
-            $validate = Validator::make($request->all(), [
-                'tahun_ajaran' => ['nullable', 'regex:/^\d{4}\/\d{4}$/'],
-                'semester'     => 'nullable|in:1,2',
-            ]);
-            if ($validate->fails()) {
-                return $this->response($validate->errors()->first(), Response::HTTP_UNPROCESSABLE_ENTITY, $validate->errors());
-            }
-
-            $this->setPeriodeDari($request);
-
-            $records = JadwalPelajaran::with(['jamMulai', 'jamSelesai', 'pengampuMapel'])
-                ->whereHas('pengampuMapel', function ($pm) use ($siswaId, $request) {
-                    $pm->whereExists(function ($sub) use ($siswaId, $request) {
-                        $sub->select(DB::raw(1))
-                            ->from('siswa_kelas as sk')
-                            ->whereColumn('sk.kelas_id', 'pengampu_mapels.kelas_id')
-                            ->whereColumn('sk.tahun_ajaran', 'pengampu_mapels.tahun_ajaran')
-                            ->whereColumn('sk.semester', 'pengampu_mapels.semester')
-                            ->where('sk.siswa_id', $siswaId)
-                            ->whereNull('sk.deleted_at');
-                        if ($request->filled('tahun_ajaran')) $sub->where('sk.tahun_ajaran', $request->tahun_ajaran);
-                        if ($request->filled('semester'))     $sub->where('sk.semester', $request->semester);
-                    });
-                })
-                ->orderByRaw("FIELD(hari,'Senin','Selasa','Rabu','Kamis','Jumat')")
-                ->orderBy('jam_mulai_id')
-                ->get()
-                ->map(fn($r) => $this->toApiArray($r));
-
-            return $this->response("Jadwal siswa id:{$siswaId}.", Response::HTTP_OK, $records);
-        } catch (Exception $e) {
-            return $this->response($e->getMessage(), Response::HTTP_INTERNAL_SERVER_ERROR);
-        }
+        return $this->milikPengampu($request, 'guru_id', $id, "Jadwal guru id:{$id}.");
     }
 
-    // GET riwayat lengkap (termasuk soft-deleted) per pengampu
-    public function getRiwayatByPengampu(Request $request, $pengampuId)
+    public function getRiwayatByKelas(Request $request, $id)
     {
-        try {
-            $this->setPeriodeDari($request);
-
-            $records = JadwalPelajaran::withTrashed()
-                ->with(['jamMulai', 'jamSelesai', 'pengampuMapel' => fn($q) => $q->withTrashed()])
-                ->where('pengampu_mapel_id', $pengampuId)
-                ->orderByRaw("FIELD(hari,'Senin','Selasa','Rabu','Kamis','Jumat')")
-                ->orderBy('jam_mulai_id')
-                ->get()
-                ->map(fn($r) => $this->toApiArray($r));
-
-            return $this->response("Riwayat jadwal pengampu id:{$pengampuId}.", Response::HTTP_OK, $records);
-        } catch (Exception $e) {
-            return $this->response($e->getMessage(), Response::HTTP_INTERNAL_SERVER_ERROR);
-        }
+        return $this->milikPengampu($request, 'kelas_id', $id, "Riwayat jadwal kelas id:{$id}.", true);
     }
 
-    // GET riwayat lengkap per kelas
-    public function getRiwayatByKelas(Request $request, $kelasId)
+    public function getRiwayatByGuru(Request $request, $id)
     {
-        try {
-            $validate = Validator::make($request->all(), [
-                'tahun_ajaran' => ['nullable', 'regex:/^\d{4}\/\d{4}$/'],
-                'semester'     => 'nullable|in:1,2',
-            ]);
-            if ($validate->fails()) {
-                return $this->response($validate->errors()->first(), Response::HTTP_UNPROCESSABLE_ENTITY, $validate->errors());
-            }
-
-            $this->setPeriodeDari($request);
-
-            $records = JadwalPelajaran::withTrashed()
-                ->with(['jamMulai', 'jamSelesai', 'pengampuMapel' => fn($q) => $q->withTrashed()])
-                ->whereHas('pengampuMapel', function ($q) use ($kelasId, $request) {
-                    $q->withTrashed()->where('kelas_id', $kelasId);
-                    if ($request->filled('tahun_ajaran')) $q->where('tahun_ajaran', $request->tahun_ajaran);
-                    if ($request->filled('semester'))     $q->where('semester', $request->semester);
-                })
-                ->orderByRaw("FIELD(hari,'Senin','Selasa','Rabu','Kamis','Jumat')")
-                ->orderBy('jam_mulai_id')
-                ->get()
-                ->map(fn($r) => $this->toApiArray($r));
-
-            return $this->response("Riwayat jadwal kelas id:{$kelasId}.", Response::HTTP_OK, $records);
-        } catch (Exception $e) {
-            return $this->response($e->getMessage(), Response::HTTP_INTERNAL_SERVER_ERROR);
-        }
+        return $this->milikPengampu($request, 'guru_id', $id, "Riwayat jadwal guru id:{$id}.", true);
     }
 
-    // GET riwayat lengkap per guru
-    public function getRiwayatByGuru(Request $request, $guruId)
+    // Lewat kelas yang sedang ditempati siswa itu pada semester yang sama.
+    public function getBySiswa(Request $request, $id)
     {
-        try {
-            $validate = Validator::make($request->all(), [
-                'tahun_ajaran' => ['nullable', 'regex:/^\d{4}\/\d{4}$/'],
-                'semester'     => 'nullable|in:1,2',
-            ]);
-            if ($validate->fails()) {
-                return $this->response($validate->errors()->first(), Response::HTTP_UNPROCESSABLE_ENTITY, $validate->errors());
-            }
+        $request->validate(self::FILTER_PERIODE);
 
-            $this->setPeriodeDari($request);
-
-            $records = JadwalPelajaran::withTrashed()
-                ->with(['jamMulai', 'jamSelesai', 'pengampuMapel' => fn($q) => $q->withTrashed()])
-                ->whereHas('pengampuMapel', function ($q) use ($guruId, $request) {
-                    $q->withTrashed()->where('guru_id', $guruId);
-                    if ($request->filled('tahun_ajaran')) $q->where('tahun_ajaran', $request->tahun_ajaran);
-                    if ($request->filled('semester'))     $q->where('semester', $request->semester);
-                })
-                ->orderByRaw("FIELD(hari,'Senin','Selasa','Rabu','Kamis','Jumat')")
-                ->orderBy('jam_mulai_id')
-                ->get()
-                ->map(fn($r) => $this->toApiArray($r));
-
-            return $this->response("Riwayat jadwal guru id:{$guruId}.", Response::HTTP_OK, $records);
-        } catch (Exception $e) {
-            return $this->response($e->getMessage(), Response::HTTP_INTERNAL_SERVER_ERROR);
-        }
+        return $this->jadwal($request, JadwalPelajaran::whereHas('pengampuMapel', fn ($q) => $q->whereExists(
+            $this->saring($request, SiswaKelas::where('siswa_id', $id)
+                ->whereColumn('siswa_kelas.kelas_id', 'pengampu_mapels.kelas_id')
+                ->whereColumn('siswa_kelas.tahun_ajaran', 'pengampu_mapels.tahun_ajaran')
+                ->whereColumn('siswa_kelas.semester', 'pengampu_mapels.semester'))
+        )), "Jadwal siswa id:{$id}.");
     }
 
-    // Cek bentrok: apakah kelas sudah punya jadwal lain di hari + jam yang overlap
-    private function hasKelasConflict(int $kelasId, string $tahunAjaran, string $semester, string $hari, int $mulaiKe, int $selesaiKe, ?int $excludeId = null): bool
+    private function milikPengampu(Request $request, string $kolom, $id, string $pesan, bool $riwayat = false)
     {
-        $query = DB::table('jadwal_pelajaran as jp')
-            ->join('pengampu_mapels as pm', 'jp.pengampu_mapel_id', '=', 'pm.id')
-            ->join('jam_pelajaran as jm', 'jp.jam_mulai_id', '=', 'jm.id')
-            ->join('jam_pelajaran as js', 'jp.jam_selesai_id', '=', 'js.id')
-            ->whereNull('jp.deleted_at')
-            ->whereNull('pm.deleted_at')
-            ->where('pm.kelas_id', $kelasId)
-            ->where('pm.tahun_ajaran', $tahunAjaran)
-            ->where('pm.semester', $semester)
-            ->where('jp.hari', $hari)
-            ->where('jm.ke', '<=', $selesaiKe)
-            ->where('js.ke', '>=', $mulaiKe);
+        $request->validate(self::FILTER_PERIODE);
+        $q = $riwayat ? JadwalPelajaran::withTrashed() : JadwalPelajaran::query();
 
-        if ($excludeId !== null) {
-            $query->where('jp.id', '!=', $excludeId);
-        }
-
-        return $query->exists();
+        return $this->jadwal($request, $q->whereHas('pengampuMapel',
+            fn ($pm) => $this->saring($request, ($riwayat ? $pm->withTrashed() : $pm)->where($kolom, $id))), $pesan, $riwayat);
     }
 
-    // Cek bentrok: apakah guru sudah mengajar di tempat lain di hari + jam yang overlap
-    private function hasGuruConflict(int $guruId, string $tahunAjaran, string $semester, string $hari, int $mulaiKe, int $selesaiKe, ?int $excludeId = null): bool
+    private function jadwal(Request $request, Builder $q, string $pesan, bool $riwayat = false)
     {
-        $query = DB::table('jadwal_pelajaran as jp')
-            ->join('pengampu_mapels as pm', 'jp.pengampu_mapel_id', '=', 'pm.id')
-            ->join('jam_pelajaran as jm', 'jp.jam_mulai_id', '=', 'jm.id')
-            ->join('jam_pelajaran as js', 'jp.jam_selesai_id', '=', 'js.id')
-            ->whereNull('jp.deleted_at')
-            ->whereNull('pm.deleted_at')
-            ->where('pm.guru_id', $guruId)
-            ->where('pm.tahun_ajaran', $tahunAjaran)
-            ->where('pm.semester', $semester)
-            ->where('jp.hari', $hari)
-            ->where('jm.ke', '<=', $selesaiKe)
-            ->where('js.ke', '>=', $mulaiKe);
+        $jam  = self::jamPada($this->tanggal($request));
+        $rows = $q->with(['jamMulai', 'jamSelesai', 'pengampuMapel' => fn ($pm) => $riwayat ? $pm->withTrashed() : $pm])
+            ->get()
+            // Menurut NOMOR jam, bukan id-nya: jam yang dihapus lalu dibuat ulang ber-id lebih besar.
+            ->sortBy(fn ($j) => [array_search($j->hari, self::HARI, true), $j->jamMulai?->ke, $j->id]);
 
-        if ($excludeId !== null) {
-            $query->where('jp.id', '!=', $excludeId);
-        }
-
-        return $query->exists();
+        return $this->response($pesan, 200, $rows->values()->map(fn ($r) => $this->baris($r, $jam)));
     }
 
-    // ─── Resolusi jam per tanggal (periode khusus + hari) ────────────────────────
-
-    private ?int $periodeId = null;
-    private bool $periodeResolved = false;
-
-    /**
-     * Tetapkan periode acuan dari query `tanggal` (default: hari ini WIB).
-     * Dipanggil di awal endpoint GET agar `pukul` mencerminkan jam yang benar
-     * pada tanggal itu (mis. Ramadan) — bukan selalu jam set normal.
-     */
-    private function setPeriodeDari(Request $request): void
+    private static function jamPada(string $tanggal): array
     {
-        $tanggal = $request->input('tanggal') ?: Carbon::now(self::TZ)->toDateString();
-        $this->periodeId = PeriodeKhusus::untukTanggal($tanggal)?->id;
-        $this->periodeResolved = true;
+        return JamPelajaran::peta(PeriodeKhusus::untukTanggal($tanggal)?->id);
     }
 
-    private function periodeAktif(): ?int
+    /** @param ?array $jam set jam yang berlaku (lihat JamPelajaran::peta); bawaannya hari ini */
+    protected function baris(mixed $r, ?array $jam = null): array
     {
-        if (!$this->periodeResolved) {
-            $this->periodeId = PeriodeKhusus::untukTanggal(Carbon::now(self::TZ)->toDateString())?->id;
-            $this->periodeResolved = true;
-        }
-        return $this->periodeId;
-    }
-
-    private function toApiArray($record): array
-    {
-        $jm = $record->relationLoaded('jamMulai')    ? $record->jamMulai    : null;
-        $js = $record->relationLoaded('jamSelesai')  ? $record->jamSelesai  : null;
-        $pm = $record->relationLoaded('pengampuMapel') ? $record->pengampuMapel : null;
-
-        // Jadwal menyimpan FK slot; jam dindingnya di-resolve per (periode, hari, ke).
-        // `pukul` hilang bila slot itu ditiadakan pada periode tsb (mis. Ramadan
-        // hanya sampai ke-6) — pakai keMulai/keSelesai sebagai identitas slot.
-        $periodeId = $this->periodeAktif();
-        $eM = $jm ? JamPelajaran::efektif($periodeId, $record->hari, $jm->ke) : null;
-        $eS = $js ? JamPelajaran::efektif($periodeId, $record->hari, $js->ke) : null;
+        $pm = $r->pengampuMapel;
+        // `pukul` hilang bila slotnya ditiadakan pada periode itu (mis. Ramadan hanya sampai ke-6);
+        // keMulai/keSelesai tetap menjadi identitas slotnya.
+        $jam   ??= self::jamPada(now()->toDateString());
+        $mulai   = JamPelajaran::slot($jam, $r->hari, $r->jamMulai?->ke);
+        $selesai = JamPelajaran::slot($jam, $r->hari, $r->jamSelesai?->ke);
 
         return array_filter([
-            'idJadwal'        => $record->id,
-            'pengampuMapelId' => $record->pengampu_mapel_id,
+            'idJadwal'        => $r->id,
+            'pengampuMapelId' => $r->pengampu_mapel_id,
             'guruId'          => $pm?->guru_id,
             'mapelId'         => $pm?->mapel_id,
             'kelasId'         => $pm?->kelas_id,
             'tahunAjaran'     => $pm?->tahun_ajaran,
             'semester'        => $pm?->semester,
-            'hari'            => $record->hari,
-            'jamMulaiId'      => $record->jam_mulai_id,
-            'jamSelesaiId'    => $record->jam_selesai_id,
-            'keMulai'         => $jm?->ke,
-            'keSelesai'       => $js?->ke,
-            'pukul'           => ($eM && $eS) ? ($eM->jam_mulai . ' - ' . $eS->jam_selesai) : null,
-            'ruangan'         => $record->ruangan,
-            'catatan'         => $record->catatan,
-            'deletedAt'       => $record->deleted_at?->toDateTimeString(),
-        ], fn($v) => $v !== null);
+            'hari'            => $r->hari,
+            'jamMulaiId'      => $r->jam_mulai_id,
+            'jamSelesaiId'    => $r->jam_selesai_id,
+            'keMulai'         => $r->jamMulai?->ke,
+            'keSelesai'       => $r->jamSelesai?->ke,
+            'pukul'           => $mulai && $selesai ? "{$mulai->jam_mulai} - {$selesai->jam_selesai}" : null,
+            'ruangan'         => $r->ruangan,
+            'catatan'         => $r->catatan,
+            'deletedAt'       => $r->deleted_at?->toDateTimeString(),
+        ], fn ($v) => $v !== null);
     }
 }
