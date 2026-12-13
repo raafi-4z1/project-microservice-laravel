@@ -2,9 +2,10 @@
 
 namespace Tests;
 
-use Illuminate\Foundation\Testing\TestCase as BaseTestCase;
+use Bersama\Uji\KasusService;
 
-abstract class TestCase extends BaseTestCase
+abstract class TestCase extends KasusService
 {
-    //
+    protected const AWALAN = 'akademik/';
+    protected const TA     = '2031/2032';
 }
