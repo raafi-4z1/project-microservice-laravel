@@ -2,16 +2,13 @@
 
 namespace App\Http\Controllers;
 
-use App\Traits\ApiResponser;
 use Illuminate\Http\Request;
-use Illuminate\Http\Response;
+use Symfony\Component\HttpFoundation\Response;
 
 class UserController extends Controller
 {
-    use ApiResponser;
-    
-    public function index(Request $request)
+    public function index(Request $request): Response
     {
-        return $this->response('Data user.', Response::HTTP_OK, $request->user());
+        return $this->response('Data user.', 200, $request->user());
     }
 }

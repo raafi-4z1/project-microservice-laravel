@@ -39,9 +39,4 @@ class PinWindow extends Model
         return $query->where('subjek_tipe', $subjekTipe)
                      ->where('subjek_id', $subjekId);
     }
-
-    public function isAktif(): bool
-    {
-        return $this->terpakai_at === null && $this->berlaku_sampai >= now();
-    }
 }
