@@ -125,9 +125,11 @@ foreach ($svc in $Services) {
     try {
         # --result-file, bukan pipa ke Out-File: PowerShell 5.1 membaca keluaran program dengan
         # codepage konsol (huruf non-ASCII rusak) lalu menambahkan BOM di awal .sql.
+        # --set-gtid-purged=OFF: bawaannya (AUTO) menulis GTID_PURGED di tiap dump, dan saat dipulihkan
+        # MySQL menolaknya (ERROR 3546) mulai berkas KEDUA -- enam dari tujuh database tak kembali.
         $ErrorActionPreference = 'Continue'   # stderr mysqldump bukan exception; dinilai dari exit code + isi
         $galat = & $MysqlDump --host=$host_ --port=$port --user=$user `
-            --single-transaction --quick --routines --triggers --events `
+            --single-transaction --quick --set-gtid-purged=OFF --routines --triggers --events `
             --default-character-set=utf8mb4 "--result-file=$outFile" --databases $db 2>&1
         # Baris penutup "-- Dump completed" = dump utuh, bukan terpotong di tengah.
         $kode = $LASTEXITCODE; $ErrorActionPreference = 'Stop'
