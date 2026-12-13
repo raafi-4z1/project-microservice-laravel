@@ -342,7 +342,7 @@ function Sapu([string]$Hapus, [string]$Label) {
 }
 foreach ($q in 'MIPA', 'IPS') {
     foreach ($k in @((Api GET "class/all`?search=$q&per_page=200").data.data)) {
-        if ($k.namaKelas -in @('X MIPA 99', 'XI IPS 98')) { Sapu "class/$($k.idKelas)" "kelas $($k.namaKelas) #$($k.idKelas)" }
+        if ($k.namaKelas -in @('X MIPA 99', 'XI IPS 98', 'XII IPS 97')) { Sapu "class/$($k.idKelas)" "kelas $($k.namaKelas) #$($k.idKelas)" }
     }
 }
 foreach ($q in 'Test Mapel', 'Uji AS') {
@@ -3854,6 +3854,185 @@ if ($script:LAST_CHK) {
         $script:FAIL++; Write-Host "  [FAIL] mustChangePassword=$($lgW.data.mustChangePassword) — password yang diketahui admin berlaku terus" -ForegroundColor Red
     }
     Api DELETE "users/$($uW.id)" | Out-Null
+}
+
+
+# ──────────────────────────────────────────────
+#  PHASE 16.95 — SATU SEKOLAH UTUH
+# ──────────────────────────────────────────────
+# Fase lain memakai data yang kebetulan ada, jadi sebagian rute hanya pernah diuji jalur
+# PENOLAKANNYA (2026-12-13: 24 dari 139 rute belum pernah dijawab sukses di server live).
+# Di sini semuanya dibuat sendiri pada tahun ajaran 2098/2099: kelas, mapel, guru, siswa,
+# jadwal, nilai, absensi. Yang diperiksa ISI jawabannya, bukan hanya kode statusnya.
+Section "Phase 16.95: Satu Sekolah Utuh (tahun ajaran uji 2098/2099)"
+
+function Sama([string]$Label, $Dapat, $Harap) {
+    if ("$Dapat" -eq "$Harap") { $script:PASS++; Write-Host "  [PASS] $Label = $Dapat" -ForegroundColor Green }
+    else { $script:FAIL++; Write-Host "  [FAIL] $Label = '$Dapat' (harusnya '$Harap')" -ForegroundColor Red }
+}
+# Login akun baru dengan password awalnya, lalu ganti password (wajib sebelum fitur lain terbuka).
+function Masuk([string]$Email, [string]$PwAwal) {
+    $lg = Api POST "login" @{ email = $Email; password = $PwAwal; device_name = 'uji-sekolah' }
+    if ($lg.resCode -ne 200) { return $null }
+    $g = Api POST "password" @{ current_password = $PwAwal; new_password = "Sekolah$TS"; confirm_password = "Sekolah$TS" } -Token $lg.data.token
+    if ($g.resCode -eq 429) { Start-Sleep -Seconds 62; $g = Api POST "password" @{ current_password = $PwAwal; new_password = "Sekolah$TS"; confirm_password = "Sekolah$TS" } -Token $lg.data.token }
+    return $lg.data.token
+}
+
+$U = @{}                                    # semua id buatan fase ini
+$uTa = '2098/2099'; $uQ = "tahun_ajaran=2098/2099&semester=1"
+$uPer = @{ tahun_ajaran = $uTa; semester = 1 }
+$uUid = '9' + (Get-Date -Format 'yyMMddHHmmss').Substring(1)
+# Baris tanpa endpoint hapus (bobot nilai, absensi) hanya bisa dibuang langsung di database, jadi
+# hanya dibuat bila server yang diuji ada di mesin ini.
+$uLokal = (-not $env:TEST_BASE_URL) -and (Test-Path 'AkademikService/artisan')
+$uFoto = Join-Path ([System.IO.Path]::GetTempPath()) "uji-sekolah-$uUid.jpg"
+New-JpegExif6 $uFoto 600
+
+try {
+    # ── Data induk ──
+    $r = Api POST "class" @{ noKelas = 97; tingkat = 3; jurusan = "IPS"; limitSiswa = 2 }
+    Chk "buat kelas XII IPS 97" $r 201; $U.kelas = $r.data.idKelas
+    $r = Api POST "mapel" @{ kode = "TST9$TS"; namaPelajaran = "Test Mapel $TS" }
+    Chk "buat mapel" $r 201; $U.mapel = $r.data.idPelajaran
+    $r = Api-Upload "guru" @{
+        email = "kt.$uUid@example.com"; nik = "37$uUid"; nip = "197001$uUid"; namaLengkap = "Uji Kartu $TS"
+        telephone = '081234567890'; jenisKelamin = 'Perempuan'; tempatLahir = 'Solo'; tanggalLahir = '1990-01-01'
+        alamat = 'Jl. Uji'; statusKepegawaian = 'PNS'; tanggalMasuk = '2020-01-01'; jabatan = 'Guru'
+        pendidikanTerakhir = 'S1'; jurusan = 'Matematika'; universitas = 'Univ Uji'; tahunLulus = '2012'
+    } $uFoto -FileMime 'image/jpeg'
+    Chk "buat guru" $r 201; $U.guru = $r.data.idGuru; $uPwGuru = "$($r.data.passwordAwal)"
+    $r = Api-Upload "siswa" @{
+        email = "ks.$uUid@example.com"; nisn = "38$uUid"; namaLengkap = "Uji Kartu $TS"; telephone = '081234567890'
+        jenisKelamin = 'Laki-Laki'; tempatLahir = 'Solo'; tanggalLahir = '2010-01-01'; tanggalMasuk = '2024-07-01'
+        alamat = 'Jl. Uji'; namaIbu = 'Ibu Uji'
+    } $uFoto -FileMime 'image/jpeg'
+    Chk "buat siswa" $r 201; $U.siswa = $r.data.idSiswa; $uPwSiswa = "$($r.data.passwordAwal)"
+    $r = Api POST "karyawan" @{ email = "as.biasa.9$TS@sekolah.test"; nip = "79$TS"; namaLengkap = "Uji Kartu $TS"; jabatan = 'Satpam' }
+    Chk "buat karyawan" $r 201; $U.karyawan = $r.data.idKaryawan
+
+    # ── Ubah data orang: yang dikirim berubah, yang tidak dikirim tetap ──
+    $r = Api POST "siswa/update" @{ idSiswa = $U.siswa; alamat = 'Jl. Pindah 5'; status = 'Pindah' }
+    Chk "POST /siswa/update" $r 202
+    $d = (Api GET "siswa`?idSiswa=$($U.siswa)").data
+    Sama "alamat siswa sesudah diubah" $d.alamat 'Jl. Pindah 5'; Sama "status siswa sesudah diubah" $d.status 'Pindah'; Sama "NISN siswa tidak ikut berubah" $d.nisn "38$uUid"
+    Api POST "siswa/update" @{ idSiswa = $U.siswa; status = 'Aktif' } | Out-Null
+    $r = Api POST "karyawan/update" @{ idKaryawan = $U.karyawan; jabatan = 'Staf TU' }
+    Chk "POST /karyawan/update" $r 202
+    $d = (Api GET "karyawan`?idKaryawan=$($U.karyawan)").data
+    Sama "jabatan karyawan sesudah diubah" $d.jabatan 'Staf TU'; Sama "NIP karyawan tidak ikut berubah" $d.nip "79$TS"
+
+    # ── Kartu pegawai ──
+    foreach ($m in @(@{ u = 'guru'; k = 'idGuru'; id = $U.guru; awal = 'GUR-' }, @{ u = 'karyawan'; k = 'idKaryawan'; id = $U.karyawan; awal = 'KAR-' })) {
+        $r = Api POST "$($m.u)/kartu/terbitkan" @{ $m.k = $m.id }
+        Chk "POST /$($m.u)/kartu/terbitkan" $r 200; Sama "awalan UID kartu $($m.u)" "$($r.data.kartuUid)".Substring(0, [Math]::Min(4, "$($r.data.kartuUid)".Length)) $m.awal
+        $r = Api POST "$($m.u)/kartu/blokir" @{ $m.k = $m.id; status = 'hilang' }
+        Chk "POST /$($m.u)/kartu/blokir" $r 200; Sama "status kartu $($m.u)" $r.data.kartuStatus 'hilang'
+    }
+
+    # ── Pembagian kelas, wali, pengampu, jadwal ──
+    $r = Api POST "akademik/kelas/assign" (@{ siswa_id = $U.siswa; kelas_id = $U.kelas } + $uPer)
+    Chk "tempatkan siswa di kelas" $r 201; $U.siswaKelas = $r.data.idSiswaKelas
+    $r = Api POST "akademik/wali" (@{ guru_id = $U.guru; kelas_id = $U.kelas } + $uPer)
+    Chk "tetapkan wali kelas" $r 201; $U.wali = $r.data.idWaliKelas
+    if ($guruId) {
+        $r = Api PATCH "akademik/wali/$($U.wali)" @{ guru_id = $guruId }
+        Chk "PATCH /akademik/wali/{id} (ganti wali)" $r 200
+        $r = Api GET "akademik/guru/$guruId/wali`?$uQ"
+        Chk "GET /akademik/guru/{id}/wali" $r 200; Sama "kelas perwalian guru pengganti" @($r.data)[0].kelasId $U.kelas
+        Api PATCH "akademik/wali/$($U.wali)" @{ guru_id = $U.guru } | Out-Null
+    } else { Skip "ganti wali" "tidak ada guru kedua" }
+    $r = Api POST "akademik/pengampu" (@{ guru_id = $U.guru; mapel_id = $U.mapel; kelas_id = $U.kelas } + $uPer)
+    Chk "POST /akademik/pengampu" $r 201; $U.pengampu = $r.data.idPengampuMapel
+    $uJam = @((Api GET "akademik/jam").data | Where-Object { -not $_.hari })[0].idJam
+    $r = Api POST "akademik/jadwal" @{ pengampu_mapel_id = $U.pengampu; hari = 'Senin'; jam_mulai_id = $uJam; jam_selesai_id = $uJam; ruangan = 'R-Uji' }
+    Chk "buat jadwal" $r 201; $U.jadwal = $r.data.idJadwal
+
+    # ── Bobot nilai 50/25/25 ──
+    if ($uLokal) {
+        $r = Api POST "akademik/pengaturan-nilai" (@{ bobot_harian = 50; bobot_uts = 25; bobot_uas = 25 } + $uPer)
+        Chk "POST /akademik/pengaturan-nilai" $r 201
+    } else { Skip "POST /akademik/pengaturan-nilai" "tidak ada endpoint hapus; hanya diuji di mesin server" }
+
+    # ── Guru: nilai & absensi pelajaran di kelasnya sendiri ──
+    $uGuruTok = Masuk "kt.$uUid@example.com" $uPwGuru
+    if ($uGuruTok) {
+        $r = Api POST "akademik/nilai" @{ siswa_kelas_id = $U.siswaKelas; pengampu_mapel_id = $U.pengampu; nilai_harian_1 = 80; nilai_uts = 60; nilai_uas = 100 } -Token $uGuruTok
+        Chk "guru menginput nilai" $r 201; $U.nilai = $r.data.idNilai
+        if ($uLokal) { Sama "nilai akhir (80x50% + 60x25% + 100x25%)" ([double]$r.data.nilaiAkhir) 80 }
+        $r = Api POST "absensi/pin/atur" @{ pin = '2468' } -Token $uGuruTok
+        Chk "POST /absensi/pin/atur (guru, PIN sendiri)" $r 200
+        $r = Api GET "akademik/absensi/pelajaran/sekarang" -Token $uGuruTok
+        Chk "GET /akademik/absensi/pelajaran/sekarang (guru)" $r 200
+        $r = Api GET "akademik/absensi/pelajaran/$($U.jadwal)/siswa" -Token $uGuruTok
+        Chk "GET /akademik/absensi/pelajaran/{jadwal}/siswa (guru)" $r 200
+        if ($uLokal) {
+            $r = Api POST "akademik/absensi/pelajaran/tandai" @{ jadwal_id = $U.jadwal; absensi = @(@{ siswa_id = $U.siswa; status = 'izin'; keterangan = 'uji' }, @{ siswa_id = 999999999; status = 'hadir' }) } -Token $uGuruTok
+            Chk "POST /akademik/absensi/pelajaran/tandai (guru)" $r 200
+            Sama "tersimpan (hanya anggota kelas)" $r.data.tersimpan 1; Sama "siswa di luar kelas dilewati" @($r.data.dilewati).Count 1
+        } else { Skip "POST /akademik/absensi/pelajaran/tandai" "tidak ada endpoint hapus; hanya diuji di mesin server" }
+        if ($testPengampuId) { Chk "guru mengubah jadwal (harus 403)" (Api PATCH "akademik/jadwal/$($U.jadwal)" @{ ruangan = 'X' } -Token $uGuruTok) 403 }
+    } else { $script:FAIL++; Write-Host "  [FAIL] guru uji tidak bisa login dengan password awalnya" -ForegroundColor Red }
+
+    # ── Siswa: melihat miliknya sendiri ──
+    $uSiswaTok = Masuk "ks.$uUid@example.com" $uPwSiswa
+    if ($uSiswaTok) {
+        $r = Api GET "akademik/nilai/saya`?$uQ" -Token $uSiswaTok
+        Chk "GET /akademik/nilai/saya" $r 200; Sama "jumlah nilai siswa" @($r.data).Count 1; Sama "id nilai siswa" @($r.data)[0].idNilai $U.nilai
+        $r = Api GET "akademik/raport/saya`?$uQ" -Token $uSiswaTok
+        Chk "GET /akademik/raport/saya" $r 200
+        $r = Api GET "akademik/nilai/ranking/saya`?$uQ" -Token $uSiswaTok
+        Chk "GET /akademik/nilai/ranking/saya" $r 200; $uRank = ($r.data | ConvertTo-Json -Depth 8 -Compress)
+        if ($uRank -match '"(ranking|peringkat)":1\b') { $script:PASS++; Write-Host "  [PASS] satu-satunya siswa di kelas = peringkat 1" -ForegroundColor Green } else { $script:FAIL++; Write-Host "  [FAIL] peringkat siswa: $uRank" -ForegroundColor Red }
+        $r = Api GET "akademik/absensi/rekap/harian/saya`?$uQ" -Token $uSiswaTok
+        Chk "GET /akademik/absensi/rekap/harian/saya" $r 200
+        $r = Api GET "akademik/absensi/rekap/pelajaran/saya`?$uQ" -Token $uSiswaTok
+        Chk "GET /akademik/absensi/rekap/pelajaran/saya" $r 200
+        if ($uLokal) {
+            $uRekap = ($r.data | ConvertTo-Json -Depth 8 -Compress)
+            if ($uRekap -match '"izin":1\b') { $script:PASS++; Write-Host "  [PASS] izin yang ditandai guru muncul di rekap siswa" -ForegroundColor Green } else { $script:FAIL++; Write-Host "  [FAIL] rekap pelajaran siswa: $uRekap" -ForegroundColor Red }
+        }
+        Chk "siswa membuka jadwal siswa lain (harus 403)" (Api GET "akademik/jadwal/siswa/$([int]$U.siswa + 1)" -Token $uSiswaTok) 403
+    } else { $script:FAIL++; Write-Host "  [FAIL] siswa uji tidak bisa login dengan password awalnya" -ForegroundColor Red }
+
+    # ── Periode khusus + ambang absensinya, dan acara ──
+    $r = Api POST "akademik/periode" (@{ nama = "Uji Ramadan $TS"; jenis = 'ramadan'; berlaku_dari = '2098-08-01'; berlaku_sampai = '2098-08-20' } + $uPer)
+    Chk "buat periode khusus" $r 201; $U.periode = $r.data.idPeriode
+    $r = Api PATCH "akademik/periode/$($U.periode)" @{ berlaku_sampai = '2098-08-25' }
+    Chk "PATCH /akademik/periode/{id}" $r 200; Sama "akhir periode sesudah diubah" "$($r.data.berlakuSampai)".Substring(0, [Math]::Min(10, "$($r.data.berlakuSampai)".Length)) '2098-08-25'
+    Chk "periode: tanggal selesai sebelum mulai (harus 422)" (Api PATCH "akademik/periode/$($U.periode)" @{ berlaku_sampai = '2098-07-01' }) 422
+    $r = Api POST "akademik/pengaturan-absensi" (@{ periode_id = $U.periode; jam_masuk_sekolah = '07:30'; batas_terlambat_siswa = '07:45' } + $uPer)
+    Chk "buat pengaturan absensi untuk periode itu" $r 201; $U.absensi = $r.data.idPengaturanAbsensi
+    $r = Api PATCH "akademik/pengaturan-absensi/$($U.absensi)" @{ batas_terlambat_siswa = '08:00' }
+    Chk "PATCH /akademik/pengaturan-absensi/{id}" $r 200
+    $r = Api GET "akademik/pengaturan-absensi/efektif`?$uQ&tanggal=2098-08-10"
+    Sama "ambang yang berlaku selama periode" "$($r.data.pengaturan.batasTerlambatSiswa)".Substring(0, [Math]::Min(5, "$($r.data.pengaturan.batasTerlambatSiswa)".Length)) '08:00'
+    $r = Api POST "akademik/acara" @{ judul = "Uji Acara $TS"; kategori = 'kegiatan'; tanggal_mulai = '2098-09-01'; tanggal_selesai = '2098-09-02' }
+    Chk "buat acara" $r 201; $U.acara = $r.data.idAcara
+    $r = Api PATCH "akademik/acara/$($U.acara)" @{ judul = "Uji Acara Baru $TS" }
+    Chk "PATCH /akademik/acara/{id}" $r 200; Sama "judul acara sesudah diubah" $r.data.judul "Uji Acara Baru $TS"
+
+    # ── Menghapus pengampu: ditolak selama masih punya nilai, boleh sesudahnya ──
+    Chk "hapus pengampu yang masih punya nilai (harus 409)" (Api DELETE "akademik/pengampu/$($U.pengampu)") 409
+    Chk "hapus nilai" (Api DELETE "akademik/nilai/$($U.nilai)") 202
+    Chk "hapus jadwal" (Api DELETE "akademik/jadwal/$($U.jadwal)") 202
+    Chk "DELETE /akademik/pengampu/{id}" (Api DELETE "akademik/pengampu/$($U.pengampu)") 202
+} finally {
+    Remove-Item $uFoto -ErrorAction SilentlyContinue
+    if (-not $CFG.SkipCleanup) {
+        # 404 = sudah dihapus uji di atas
+        foreach ($h in @(@('acara', 'akademik/acara'), @('absensi', 'akademik/pengaturan-absensi'), @('periode', 'akademik/periode'), @('nilai', 'akademik/nilai'), @('jadwal', 'akademik/jadwal'),
+                @('pengampu', 'akademik/pengampu'), @('wali', 'akademik/wali'), @('siswaKelas', 'akademik/kelas/assign'), @('siswa', 'siswa'), @('guru', 'guru'), @('karyawan', 'karyawan'), @('mapel', 'mapel'), @('kelas', 'class'))) {
+            if (-not $U[$h[0]]) { continue }
+            $r = Api DELETE "$($h[1])/$($U[$h[0]])"
+            if ($r.resCode -notin 200, 202, 404) { Write-Host "  [WARN] DELETE $($h[1])/$($U[$h[0]]) gagal ($($r.resCode)): $($r.resMsg)" -ForegroundColor Yellow }
+        }
+        if ($uLokal) {
+            $q = "App\Models\PengaturanNilai::where('tahun_ajaran','2098/2099')->delete();" + $(if ($U.siswa) { "App\Models\AbsensiPelajaran::where(['siswa_id'=>$([int]$U.siswa),'tahun_ajaran'=>'2098/2099'])->delete();" })
+            & php AkademikService/artisan tinker --execute=$q 2>$null | Out-Null
+        }
+        Write-Host "  [CLEAN] sekolah uji dihapus" -ForegroundColor DarkGray
+    }
 }
 
 } finally {
