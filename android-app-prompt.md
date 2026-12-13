@@ -437,7 +437,8 @@ untuk keluar dari keadaan itu.
   sehingga sekolah besar terpotong dan sisanya tampil `#id`. `?ids=1,2,3` menyaring.
   **Bukan pengganti `/all` untuk dropdown** — memuat entitas non-aktif.
 - **Mode foto pada daftar**: `GET siswa|guru|karyawan/all?foto=1` menyertakan `foto`
-  berupa **URL** (`/api/siswa/foto/1`), bukan Base64. `per_page` 1–**25** (default 5)
+  berupa **URL** (`/api/siswa/foto/1?v=a1b2c3d4`; `v` berubah saat foto diganti, jadi pakai
+  URL-nya apa adanya sebagai kunci cache Coil), bukan Base64. `per_page` 1–**25** (default 5)
   di mode ini; tanpa `foto=1` batasnya 200 dan field `foto` tidak ada.
   `foto: null` = tak ada foto **atau berkasnya hilang di server** (2026-10-25) → langsung
   tampilkan inisial; URL yang dikirim selalu bisa dibuka. Tetap tangani 404 dengan inisial
@@ -613,7 +614,8 @@ untuk keluar dari keadaan itu.
   - Respons raport kelas: `{ kelasId, tahunAjaran, semester, bobot,
     siswa: [{siswaId, siswaKelasId, nilai: [...], rataRata}] }`
   - Respons ranking kelas: `{ kelasId, tahunAjaran, semester, totalSiswa,
-    ranking: [{peringkat, siswaId, rataRata}] }`
+    ranking: [{peringkat, siswaId, rataRata}] }` — rata-rata sama = **peringkat sama**, berikutnya
+    melompat (aturan yang sama dengan laporan se-angkatan)
   - Respons `ranking/saya`: `{ kelasId, tahunAjaran, semester, totalSiswa,
     peringkat, rataRata }` (posisi diri sendiri saja, tanpa daftar siswa lain)
 

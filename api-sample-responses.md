@@ -2812,7 +2812,7 @@ Response (HTTP 200):
   "data": {
     "kelasId": 1,
     "tahunAjaran": "2024\/2025",
-    "semester": "2",
+    "semester": 2,
     "dari": "2026-10-01",
     "sampai": "2026-10-18",
     "siswa": [
@@ -3430,7 +3430,6 @@ Response (HTTP 200):
   "resMsg": "Guru dengan id:1.",
   "data": {
     "idGuru": 1,
-    "email": "andi.susanto2@sekolah.com",
     "nip": "9876543210123401",
     "namaLengkap": "Andi Susanto",
     "foto": "data:image\/webp;base64,UklGRqpHAABXRUJQVlA4IJ5H...<dipotong>",
@@ -3713,7 +3712,7 @@ Response (HTTP 200):
     "semester": 2,
     "totalSiswa": 3,
     "peringkat": 2,
-    "rataRata": "81.45"
+    "rataRata": 81.45
   }
 }
 ```
@@ -3780,7 +3779,6 @@ Response (HTTP 200):
   "resMsg": "Guru dengan id:1.",
   "data": {
     "idGuru": 1,
-    "email": "andi.susanto2@sekolah.com",
     "nip": "9876543210123401",
     "namaLengkap": "Andi Susanto",
     "foto": "data:image\/webp;base64,UklGRqpHAABXRUJQVlA4IJ5H...<dipotong>",
