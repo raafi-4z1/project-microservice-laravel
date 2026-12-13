@@ -29,6 +29,25 @@ Klien / Frontend
 | `SiswaService` | `siswaservice.test` | Manajemen data siswa + foto + kartu absensi | [SiswaService/README.md](SiswaService/README.md) |
 | `KaryawanService` | `karyawanservice.test` | Manajemen data karyawan + foto + kartu/PIN absensi | [KaryawanService/README.md](KaryawanService/README.md) |
 | `AkademikService` | `akademikservice.test` | Pembagian kelas, pengampu mapel, jam & jadwal, nilai, raport, ranking, **absensi** (harian, pelajaran, keluar, rekap) | [AkademikService/README.md](AkademikService/README.md) |
+| `bersama` | — | Kode yang dipakai ketujuh aplikasi di atas (bukan aplikasi tersendiri) | bagian berikut |
+
+### Folder `bersama/`
+
+Kode yang dulu disalin ke tiap service kini ada di satu tempat dan dimuat lewat Composer
+(`"Bersama\\": "../bersama/src/"`). **Ketujuh folder aplikasi harus berdampingan dengan
+`bersama/`** — memindahkan satu service sendirian membuatnya gagal jalan.
+
+| Isi | Untuk |
+|---|---|
+| `src/Tanda.php`, `src/HanyaGateway.php` | Tanda tangan HMAC: pembuat (Gateway) dan pemeriksa (service) memakai kelas yang sama |
+| `src/AplikasiService.php`, `src/Penyedia.php`, `src/Penyambung.php` | Kerangka keenam service, aturan validasi tambahan, sambungan MySQL |
+| `src/Amplop.php`, `src/Tolak.php` | Bentuk respons `resCode/resMsg/data`; `throw new Tolak('…', 409)` menghentikan request dari mana pun |
+| `src/KontrolerRekaman.php`, `src/KontrolerOrang.php`, `src/Foto.php` | CRUD kelas/mapel dan guru/siswa/karyawan (foto, kartu, PIN) |
+| `src/Halaman.php`, `src/Angka.php`, `src/Kunci.php` | Paginasi, angka desimal, kunci antar-request |
+| `config/`, `lang/id/` | Konfigurasi dan pesan validasi bersama keenam service; Gateway punya `config/` sendiri |
+| `uji/` | Alat uji properti (lihat *Uji properti*) |
+
+Mengubah sesuatu di `bersama/` berlaku untuk **semua** aplikasi: jalankan uji ketujuhnya.
 
 ---
 
@@ -43,7 +62,8 @@ Klien / Frontend
     2029, didukung Laravel 12 *maupun* 13; seluruh `run-tests.ps1` lulus di atasnya. Dukungan
     PHP 8.2 sendiri berakhir **31 Des 2026**. Di 8.5 OPcache sudah built-in dan **aktif**
     (perubahan kode terbaca ±2 detik setelah disimpan) — **jangan** tambahkan
-    `zend_extension=opcache` di `php.ini` (memunculkan warning).
+    `zend_extension=opcache` di `php.ini` (memunculkan warning). Ukuran bawaannya terlalu
+    kecil untuk tujuh aplikasi; lihat *Kinerja Server*.
   - Saat ganti versi PHP, **jangan salin `php.ini` dari versi lama.** Opsi yang sudah usang
     (mis. `session.sid_length`, `session.sid_bits_per_character` di 8.5) mencetak "Deprecated"
     di setiap perintah `php`/`artisan`/`composer`. Buat dari `php.ini-development` versi baru,
@@ -268,9 +288,8 @@ Jika domain `.test` tidak terbaca (error "server not found") meskipun sudah di-r
 
 > **Bahasa pesan (semua service).** `.env.example` berisi `APP_LOCALE=id`, sehingga pesan
 > validasi 422 berbahasa Indonesia dengan nama field manusiawi (mis. *"NISN sudah dipakai
-> data lain."*) dari `lang/id/validation.php`. App menampilkan `resMsg` apa adanya ke
-> pengguna, jadi **jangan** ubah ke `en`. Berkas `lang/id/validation.php` **identik** di
-> ketujuh service — bila diubah, salin ke semua.
+> data lain."*) dari `bersama/lang/id/validation.php` — satu berkas untuk ketujuh aplikasi.
+> App menampilkan `resMsg` apa adanya ke pengguna, jadi **jangan** ubah ke `en`.
 
 ### 3. Setup Gateway
 
@@ -544,17 +563,18 @@ Buka browser dan akses:
 Setiap service hanya bisa diakses dari Gateway, bukan langsung dari klien. Mekanismenya:
 
 - Gateway menambahkan header `X-Timestamp`, `X-Nonce` (acak, sekali pakai), dan `X-Signature`
-  di setiap request ke service (`ConsumeMicroserviceService::performRequest` — satu-satunya penanda tangan).
+  di setiap request ke service (`App\Services\Layanan` — satu-satunya penanda tangan).
 - Signature v2 (2026-11-01): `HMAC-SHA256(secret, "{timestamp}\n{nonce}\n{METHOD}\n{path}\n{sha256(isi)}")`
   — isi = body JSON mentah (POST/PATCH), `http_build_query` query (method lain), atau untuk
   **multipart**: field (di-trim) + **sha256 tiap berkas**. Dulu hanya `timestamp + body`:
   method & path tidak ikut (tanda tangan GET tanpa parameter sah juga untuk DELETE di service
   yang sama) dan multipart ditandatangani kosong (isi & foto bisa diganti).
-- Service (`AuthenticateAccessMiddleware`, identik di keenam service) memverifikasi dengan
+- Service (`Bersama\HanyaGateway`, satu kelas untuk keenam service) memverifikasi dengan
   `ACCEPTED_SECRETS`, menolak timestamp lebih dari **120 detik**, nonce yang sudah pernah dipakai
   (disimpan di tabel `cache` 5 menit), dan method override (`_method`/`X-HTTP-Method-Override`).
-- **Mengubah format tanda tangan = ubah Gateway dan keenam service bersamaan**; versi campuran
-  ditolak semua (401 "Anda tidak memiliki akses.").
+- Format tanda tangan ada di satu kelas, `Bersama\Tanda`, yang dipakai kedua sisi. Bila service
+  berada di mesin lain, perbarui semuanya bersamaan; versi campuran ditolak (401 "Anda tidak
+  memiliki akses.").
 
 **Nilai `ACCEPTED_SECRETS` di setiap service harus sama persis dengan nilai `*_SERVICE_SECRET` di Gateway yang terhubung.**
 
@@ -589,7 +609,7 @@ publik, jadi ember per-IP membuat satu kelas bisa saling mengunci.
 > **Jangan hapus `$middleware->throttleApi()` di `Gateway/bootstrap/app.php`.**
 > Sejak Laravel 11 grup `api` bawaan TIDAK memuat throttle kecuali baris itu
 > dipanggil. Tanpanya `RateLimiter::for('api')` tetap terbaca rapi di
-> `RouteServiceProvider` tapi tak pernah dipakai — dan API berjalan tanpa batas
+> `AppServiceProvider` tapi tak pernah dipakai — dan API berjalan tanpa batas
 > sama sekali. Fase 18 di `run-tests.ps1` menjaga ini.
 
 Request **tanpa token ke route terproteksi tidak ikut dibatasi**: Laravel
@@ -690,11 +710,35 @@ Selalu jalankan `run-tests.ps1` sesudahnya. Kalau ada regresi,
 > done
 > ```
 
+### Uji properti (PHPUnit, tanpa server)
+
+Setiap aplikasi punya `tests/Properti`: ribuan request acak dikirim langsung ke aplikasinya, lalu
+aturan yang harus **selalu** berlaku diperiksa pada respons dan isi database. Setiap bug yang pernah
+diperbaiki dijaga di sini. Contoh aturannya: tidak ada input yang menghasilkan 500, satu email satu
+orang, dua jadwal tidak menempati kelas atau guru yang sama, kelas tidak melebihi kapasitas walau
+diisi bersamaan, tanda tangan HMAC tidak sah untuk isi lain, setiap endpoint menolak role yang salah.
+
+```powershell
+cd AkademikService        # atau aplikasi lain
+php vendor/bin/phpunit
+```
+
+Uji membuat database sendiri berawalan `uji_` (kredensial dari `.env` aplikasi itu) dan menolak
+berjalan di database lain, jadi data asli tidak tersentuh. Yang dibutuhkan hanya MySQL.
+
+| Variabel | Arti |
+|---|---|
+| `PROPERTI_SEED` | Mengulang urutan acak yang sama. Nilainya dicetak saat uji gagal |
+| `PROPERTI_KALI` | Pengali jumlah percobaan (bawaan 1). Pakai `10` sebelum rilis |
+
+Saat menemukan bug baru: tulis dulu aturannya di `tests/Properti`, pastikan gagal, baru perbaiki.
+
 ### Testing Otomatis (PowerShell)
 
-Selain Postman, tersedia `run-tests.ps1` — suite end-to-end (**556 asersi**;
-terakhir 552 PASS / 0 FAIL / 1 SKIP — SKIP itu 4 asersi uji terminal yang ikut jalan
-bila `TEST_TERMINAL_ID/TOKEN` diset) mencakup auth, CRUD semua service, akademik,
+Selain Postman, tersedia `run-tests.ps1` — suite end-to-end (**617 asersi**;
+terakhir 617 PASS / 0 FAIL / 0 SKIP dengan terminal terdaftar, 2026-12-13). **Semua 139 rute
+Gateway** pernah dijawab sukses dalam satu kali jalan, bukan hanya diuji penolakannya.
+Cakupannya: auth, CRUD semua service, akademik,
 **upload foto asli** (6000×6000 ber-EXIF orientasi, sampai tersimpan tegak 360×480),
 **batas ukuran upload** (3 MB → 422, 9 MB → 413, keduanya JSON — bukan 500),
 **batas panjang field & duplikat saat update** (melebihi kolom / NIP milik record lain → 422),
@@ -705,13 +749,19 @@ Administrator Sekolah), **privasi baca** (penyaringan PII direktori + oracle
 pencarian NISN), **batas paginasi**, sesi multi-device, dan validasi
 cross-service. Kredensial dibaca dari environment variable (tidak ditulis di file).
 
+**Phase 16.95 (Satu Sekolah Utuh)** membuat sekolah kecil sendiri di tahun ajaran `2098/2099`
+— kelas, mapel, guru, siswa, jadwal, nilai, absensi, PIN — lalu memeriksa *isi* jawabannya
+(nilai akhir, raport, peringkat, rekap). Bobot nilai dan absensi pelajaran tak punya endpoint
+hapus, jadi bagian itu hanya jalan di mesin server (tanpa `TEST_BASE_URL`) dan dibersihkan
+lewat `artisan tinker`.
+
 Tanpa variabel terminal di bawah, ada **satu SKIP yang wajar** — uji scan
 terminal, yang butuh `php artisan terminal:register` manual.
 
 **Data uji tidak menumpuk.** Suite membuat record & akunnya sendiri (data seed tidak
 diubah), menghapusnya di Phase 17 yang berada di blok `finally` — tetap jalan walau suite
 terhenti di tengah (Ctrl+C, error fatal) — dan di awal run (0-G) **menyapu sisa run lama**
-yang sempat lolos (mis. proses dibunuh paksa): kelas `X MIPA 99`, mapel `TST…`/`Uji AS…`,
+yang sempat lolos (mis. proses dibunuh paksa): kelas `X MIPA 99`/`XI IPS 98`/`XII IPS 97`, mapel `TST…`/`Uji AS…`,
 karyawan `as.*@sekolah.test`, guru/siswa `Uji Kartu …`, akun `testuser_…`. Polanya sempit
 dan lewat API (soft delete), jadi bisa dipulihkan. Pernah terjadi sebelum ini: 70 residu,
 termasuk 7 akun Admin uji yang masih aktif dengan password yang tertulis di skrip.
@@ -847,6 +897,7 @@ Checklist lain:
       tapi permukaan serangannya tidak perlu ada.)
 - [ ] Setelah `git pull` di server: bersihkan cache config & route
       (lihat *Deploy / Update ke Server*) — kode baru tidak aktif tanpa ini
+- [ ] OPcache diperbesar dan proses PHP disiapkan (lihat *Kinerja Server*)
 - [ ] Backup terjadwal (`backup-databases.ps1`) + auto-alpa terjadwal
 - [ ] Kalau nanti ada frontend web: batasi CORS (`config/cors.php`) ke domain
       sekolah saja — default Laravel mengizinkan semua origin (aman untuk API
@@ -890,6 +941,7 @@ Checklist lain:
       beri `root` password, lalu buat satu user per service yang hanya punya hak atas
       database service itu — kalau satu service jebol (mis. RCE seperti CVE PHP di
       atas), penyerang tidak otomatis memegang semua database.
+      Naikkan juga `max_connections` (lihat *Kinerja Server* butir 5).
 - [ ] **`composer audit` bersih di setiap service** sebelum deploy — paket dengan
       advisory keamanan (mis. ReDoS lewat header `Cache-Control` di
       `symfony/http-foundation` < 7.4.19, bisa dipicu tanpa login) diperbaiki dengan
@@ -912,7 +964,7 @@ Gateway. Kalau dilewat, Laravel tetap memakai `vendor/` dan
 `bootstrap/cache/config.php` lama — kode baru sudah ada di disk tapi tidak dipakai:
 
 ```bash
-composer install          # vendor/ tidak ikut git; dependensi baru tidak ada tanpa ini
+composer install          # vendor/ tidak ikut git; dependensi baru & jalur ke bersama/ tidak ada tanpa ini
 php artisan migrate --force   # WAJIB duluan — lihat catatan di bawah
 php artisan config:clear
 php artisan route:clear
@@ -926,6 +978,11 @@ php artisan cache:clear
 > `cache:clear` gagal dengan `SQLSTATE[42S02]: Table ... doesn't exist` sebelum
 > `migrate` sempat membuatnya. Migrasi `2026_09_05_000001_create_cache_table`
 > kini ada di keenam service dan aman diulang (`hasTable` dijaga).
+
+Setelah semuanya selesai, jalankan `.\optimalkan.ps1` di root (lihat *Kinerja Server*).
+
+**Gejala kalau `composer install` dilewat setelah folder `bersama/` ada:** semua endpoint gagal dengan
+`Class "Bersama\..." not found`.
 
 **Gejala kalau `composer install` dilewat:** `GET /api/kartu/qr` membalas
 **501** `"Package QR belum terpasang"` — package `simplesoftwareio/simple-qrcode`
@@ -946,6 +1003,91 @@ curl.exe -sk -o NUL -w "%{http_code}`n" https://<IP-SERVER>/api/endpoint-ngawur
 # Harus 401 (route ada, butuh token). Kalau 404 -> prefix karyawan hilang.
 curl.exe -sk -o NUL -w "%{http_code}`n" https://<IP-SERVER>/api/karyawan/all
 ```
+
+### Kinerja Server
+
+**1. Cache konfigurasi dan rute** — langkah dengan hasil terbesar, 1,2–1,5× lebih cepat:
+
+```powershell
+powershell -ExecutionPolicy Bypass -File optimalkan.ps1          # buat
+powershell -ExecutionPolicy Bypass -File optimalkan.ps1 -Hapus   # hapus (mode pengembangan)
+```
+
+Selama cache ada, perubahan `.env`, `config/`, dan `routes/` **tidak berlaku** sampai skrip ini
+dijalankan lagi.
+
+**2. OPcache.** Tujuh aplikasi memuat lebih dari 4.400 berkas dan memenuhi bawaan 128 MB. Selama hanya
+ketujuh aplikasi ini yang berjalan, memperbesarnya hampir tidak terasa (0,9–1,2×), tetapi cache ini
+**dibagi semua situs Laragon** dengan `php.ini` yang sama. Begitu ada proyek lain ikut memuat kodenya,
+yang tidak kebagian tempat dikompilasi ulang setiap request (terukur 10× lebih lambat).
+Di `php.ini`:
+
+```ini
+opcache.memory_consumption = 256
+opcache.interned_strings_buffer = 32
+opcache.max_accelerated_files = 20000
+```
+
+**3. Proses PHP (mod_fcgid).** Setelah sekitar 5 menit sepi, setelan bawaan mematikan **semua** proses
+PHP, lalu membuatnya lagi satu per satu saat pengguna kembali. Selama semua proses sibuk, mod_fcgid
+2.3.9 menunggu satu detik penuh sebelum mencoba lagi. Akibatnya terasa di pergantian jam pelajaran:
+20 pengguna serentak setelah server sepi menunggu **6–13 detik** (p90); dengan setelan di bawah ini
+**1,1 detik**. Selama prosesnya masih hangat, kedua setelan sama cepat. Di
+`C:\laragon\etc\apache2\fcgid.conf` (ganti baris yang sudah ada):
+
+```apache
+FcgidMaxProcesses 60
+FcgidMaxProcessesPerClass 30
+FcgidSpawnScoreUpLimit 100
+FcgidIdleTimeout 0
+FcgidProcessLifeTime 0
+```
+
+`FcgidMinProcessesPerClass` **tidak** menolong: sudah dicoba dengan nilai 20, dan semua proses tetap
+dimatikan saat sepi.
+
+Lalu beri Gateway kelompok prosesnya sendiri, di dalam `<VirtualHost>` miliknya (sesuaikan path PHP):
+
+```apache
+<Files ~ "\.php$">
+    FcgidWrapper "C:/laragon/bin/php/php-8.5.12-nts-Win32-vs17-x64/php-cgi.exe -d user_agent=gateway" .php
+</Files>
+```
+
+`-d user_agent=gateway` tidak mengubah perilaku PHP; baris perintah yang berbeda membuat mod_fcgid
+memisahkan kelompoknya. Tanpa pemisahan, Gateway bisa memakai semua proses lalu menunggu service yang
+tidak kebagian proses. Satu proses memakai ±20 MB memori sendiri, jadi 60 proses butuh ±1,2 GB RAM.
+
+**4. Jangan memanggil service secara paralel dari Gateway** (`Http::pool`, `async`). Pernah dicoba:
+`jadwal/kelas` menjadi 4× lebih **lambat**, karena panggilan serentak menghabiskan proses PHP dan
+terkena jeda satu detik di atas. `App\Services\Layanan` sengaja memanggil satu per satu, dan uji
+Gateway menolak panggilan asinkron.
+
+**5. Sambungan MySQL dipertahankan antar-request** (`Bersama\Penyambung`), karena membuka sambungan
+baru di Windows memakan 1–16 ms per service. Akibatnya kode aplikasi **tidak boleh meninggalkan
+keadaan di sambungan**: `GET_LOCK`, `LOCK TABLES`, `SET SESSION`, dan tabel sementara dilarang, dan
+dijaga oleh uji. Untuk kunci antar-request pakai `Bersama\Kunci`.
+
+Tiap proses PHP memegang satu sambungan **per user MySQL**. Dengan satu user untuk semua service,
+jumlahnya tidak melebihi jumlah proses. Dengan user terpisah per service (dianjurkan untuk produksi)
+bisa mencapai ±210, di atas bawaan MySQL 151 — set `max_connections = 500` di `my.ini` lebih dulu,
+kalau tidak pengguna menerima 500 saat ramai ("Too many connections").
+
+Hasil ukur 2026-12-13 (1.080 siswa, 15.120 nilai, 185.760 baris absensi; median dalam ms, kode lama
+dan baru diukur berselang-seling, tiga putaran, charger terpasang):
+
+| Endpoint | Kode lama | Kode baru | Kode baru + `optimalkan.ps1` | Total |
+|---|--:|--:|--:|--:|
+| `GET /user` | 48 | 29 | 21 | 2,3× |
+| `GET /mapel/all` | 89 | 52 | 37 | 2,4× |
+| `GET /siswa/all` | 96 | 69 | 49 | 2,0× |
+| `GET /akademik/semester/aktif` | 99 | 66 | 45 | 2,2× |
+| `GET /akademik/jadwal/kelas/{id}` | 356 | 224 | 148 | 2,4× |
+| `GET /akademik/nilai/kelas/{id}` | 142 | 94 | 80 | 1,8× |
+| `GET /akademik/nilai/ranking/angkatan` | 461 | 302 | 262 | 1,8× |
+
+Saat mengukur: pastikan **charger terpasang** (di baterai laptop ini 5× lebih lambat), dan beri server
+uji `opcache.cache_id` sendiri bila server lain sedang menyala.
 
 ### Cek Skrip Sebelum Commit
 
@@ -985,7 +1127,7 @@ Idempotent — aman jalan berkali-kali. Isi kalender libur & periode khusus
 
 ### Backup Database
 
-`backup-databases.ps1` mem-backup keenam database (nama & kredensial dibaca dari
+`backup-databases.ps1` mem-backup ketujuh database (nama & kredensial dibaca dari
 `.env` tiap service), kompres ke `.zip` bertanggal, lalu bersihkan backup lama.
 
 ```powershell
@@ -1004,6 +1146,17 @@ Opsi: `$env:BACKUP_DIR` (lokasi backup — idealnya drive/lokasi terpisah),
 Skrip memakai `mysqldump` dari instalasi MySQL yang **sedang berjalan** — versi yang lebih tua
 gagal login setelah MySQL di-upgrade. Backup lama hanya dihapus bila **semua** database sukses
 di-dump; baris `[TAHAN]` berarti ada yang gagal dan perlu dicek.
+
+**Memulihkan** — ekstrak `.zip`, lalu untuk tiap berkas `.sql` (tabel yang ada **ditimpa**):
+
+```powershell
+cmd /c "mysql -u root -p --default-character-set=utf8mb4 < gateway_db.sql"
+```
+
+> Arsip yang dibuat **sebelum 2026-12-13 sore** berisi baris `GTID_PURGED` yang ditolak MySQL
+> (`ERROR 3546`), sehingga pemulihan berhenti di situ. Tambahkan `--force` pada perintah di atas:
+> baris itu dilewati, sisanya pulih utuh. Sesudah memulihkan, cocokkan jumlah barisnya — backup
+> yang belum pernah dicoba dipulihkan belum terbukti bisa dipakai.
 
 **Jadwalkan backup harian** via Task Scheduler:
 
@@ -1030,9 +1183,13 @@ Output `db-backups/` berisi data dan sudah di-`.gitignore`.
 ### Rotasi Log
 
 Log Laravel dikonfigurasi rotasi **harian**, retensi **14 hari** (channel `daily`
-di `config/logging.php` semua service). File menjadi `laravel-YYYY-MM-DD.log`
+di `bersama/config/logging.php`; Gateway di `Gateway/config/logging.php`). File menjadi `laravel-YYYY-MM-DD.log`
 dan terhapus otomatis setelah 14 hari. Ubah retensi via `LOG_DAILY_DAYS` di `.env`
 bila perlu.
+
+> Rotasi hanya berjalan bila `.env` berisi `LOG_STACK=daily`. Sebelum 2026-12-13 `.env.example`
+> berisi `single`, jadi `.env` yang disalin darinya menulis ke satu `laravel.log` yang tumbuh terus.
+> Ubah barisnya di ketujuh `.env`, lalu hapus atau arsipkan `laravel.log` lama.
 
 ---
 

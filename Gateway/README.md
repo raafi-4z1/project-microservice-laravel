@@ -298,7 +298,7 @@ melempar **500**.
 
 ### Respons 500 tidak membocorkan detail internal
 
-Semua service membangun respons lewat `ApiResponser::response()`. Untuk kode
+Gateway dan semua service membangun respons lewat `Bersama\Amplop::buat()`. Untuk kode
 **500**, pesan aslinya dicatat ke `storage/logs/laravel.log` dengan kode rujukan,
 dan klien hanya menerima kalimat umum:
 
@@ -325,17 +325,17 @@ error bisa keluar lewat jalur mana pun:
 
 | Jalur | Dulu | Sekarang |
 |---|---|---|
-| `ApiResponser::response()` (184 pemanggilan `$e->getMessage()`) | pesan exception mentah di `resMsg` | kalimat umum + kode rujukan |
-| Handler fallback Gateway (`bootstrap/app.php`) | pesan exception mentah di **`data`** | `data` dikosongkan untuk 5xx |
-| Service **tanpa** handler sama sekali | render bawaan Laravel: `exception`, **path absolut file**, stack trace — dan **bukan** envelope, jadi klien tak bisa mem-parse | envelope `resCode/resMsg` + 5xx disanitasi |
+| `Bersama\Amplop` | pesan exception mentah di `resMsg` | kalimat umum + kode rujukan |
+| Handler Gateway (`App\Galat`) | pesan exception mentah di **`data`** | `data` dikosongkan (`[]`) untuk 5xx |
+| Handler keenam service (`Bersama\AplikasiService`; dulu tidak ada) | render bawaan Laravel: `exception`, **path absolut file**, stack trace — dan **bukan** envelope, jadi klien tak bisa mem-parse | envelope `resCode/resMsg` + 5xx disanitasi |
 
 Yang terakhir paling mudah terlewat: body service diteruskan Gateway **apa adanya**
 ke klien, jadi render bawaan Laravel di service ikut sampai ke luar. `APP_DEBUG=false`
 di produksi memang menutupi sebagian, tapi mengandalkan satu setelan env sebagai
 satu-satunya penghalang terlalu rapuh.
 
-Validasi (`ValidationException`) sengaja dibiarkan ditangani Laravel supaya
-bentuk 422 beserta daftar error per field tidak berubah.
+Galat validasi dari mana pun berbentuk sama: **422**, `resMsg` = pesan pertama, `data` = daftar
+pesan per field (`{"email": ["…"]}`).
 
 ### Email bisa dipakai ulang setelah dihapus (pemulihan)
 
@@ -350,7 +350,8 @@ Sekarang baris lamanya **dipulihkan**, bukan ditolak:
 |---|---|
 | Email dipegang akun/record **aktif** | **422** |
 | Email dipegang akun/record **terhapus** | **201** + `dipulihkan: true` |
-| `nip`/`nik`/`nisn` dipegang record lain (termasuk terhapus) | **422** |
+| `nip`/`nik`/`nisn` dipegang record **orang lain** (termasuk terhapus) | **422** |
+| `nip`/`nik`/`nisn` milik record terhapus **yang sedang dipulihkan** | diterima (orangnya sama) |
 
 **Baris yang SAMA yang dipulihkan**, bukan baris baru — id-nya tetap. Itu disengaja:
 tautan ke riwayat akademik (nilai, kelas, absensi) berkunci id, dan membuat baris
@@ -387,6 +388,9 @@ alasan berbeda ("duplicate karyawans"), sehingga terlihat seperti buntu.
 Sekarang Gateway memeriksa `UserService::emailDipakaiAktif()` **sebelum** menulis
 apa pun dan membalas **422**. Yang menghalangi hanya akun **aktif** — email milik
 akun terhapus dipulihkan, bukan ditolak (lihat bagian di atas).
+
+Bila pembuatan akun tetap gagal setelah record-nya tersimpan, Gateway menghapus record itu lagi.
+Orang tanpa akun hanya mungkin tersisa bila service-nya mati tepat di antara kedua langkah.
 
 Di sisi service, `email`/`nip`/`nik`/`nisn` kini divalidasi `unique:` juga —
 sebelumnya kolomnya unik di DB tapi tidak divalidasi, sehingga duplikatnya lolos
@@ -445,7 +449,12 @@ bukan seluruh tabel. **Bukan pengganti `/all` untuk dropdown** — memuat non-ak
 URL-nya menunjuk `GET /api/{modul}/foto/{id}` — endpoint **ber-autentikasi**, bukan
 `/storage/...`. Foto ada di disk `private`; memindahkannya ke disk publik berarti
 foto setiap siswa bisa diambil siapa pun yang menebak URL. Klien mengirim header
-`Authorization` seperti biasa; responsnya `Cache-Control: private, max-age=86400`.
+`Authorization` seperti biasa.
+
+URL-nya memuat versi berkas: `/api/siswa/foto/12?v=a1b2c3d4`. `v` berubah setiap foto diganti, jadi
+klien yang menyimpan gambar menurut URL langsung mendapat foto baru. Dengan `v` responsnya
+`Cache-Control: private, max-age=31536000, immutable`; tanpa `v`, `private, max-age=86400`.
+Pakai URL itu **apa adanya** — jangan menyusunnya sendiri dari id.
 
 Kolom `foto` sengaja **tidak** di-select lewat model saat menyusun daftar —
 accessor-nya mengubah path menjadi Base64, persis beban yang ingin dihindari.
@@ -479,8 +488,8 @@ memakainya — bukan daftar role yang ditulis ulang di tiap controller:
 sendiri**: app mengenali "guru/karyawan saya" dengan mencocokkan email akun ke daftar ini.
 Membuang pengecualian itu merusak beranda Guru, menu wali, dan input nilai di app.
 
-"Publik" = proyeksi whitelist di controller (`GURU_PUBLIC_FIELDS`,
-`KARYAWAN_PUBLIC_FIELDS`, `SISWA_PUBLIC_FIELDS`) lewat trait `App\Traits\SaringPii`.
+"Publik" = whitelist `PUBLIK` di `GuruController`, `KaryawanController`, dan `SiswaController`,
+diterapkan oleh induknya, `App\Http\Controllers\Master\OrangController`.
 Whitelist, **bukan** blacklist: kolom baru di service otomatis tersaring, bukan
 otomatis bocor. Meta paginasi dipertahankan agar klien memakai satu parser untuk
 semua role.

@@ -565,7 +565,7 @@ dipaksa ke batas. URL absolut (`next_page_url` dsb.)
 sengaja dibuang karena menunjuk ke host service internal, bukan Gateway — klien
 memakai `links[].query`.
 
-Implementasinya satu tempat: `App\Traits\PaginasiRiwayat`.
+Implementasinya satu tempat: `Bersama\Halaman`.
 
 ---
 
