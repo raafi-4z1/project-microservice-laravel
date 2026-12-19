@@ -105,16 +105,16 @@ sendiri. Komponen UI yang dipakai lebih dari satu feature diletakkan di
 ## Backend / API
 
 - Satu base URL Gateway. Untuk deployment ini backend ada di SERVER LAN, bukan PC
-  dev, jadi debug default = `https://192.168.12.174/api` per 2026-12-12 (HP fisik &
+  dev, jadi debug default = `https://192.168.12.188/api` per 2026-12-19 (HP fisik &
   emulator sama-sama menjangkaunya di LAN). **IP-nya dari DHCP dan sudah berpindah**
-  (`.185` → `.173` → `.162` → `.179` → `.173` → `.179` → `.173` → `.174`), jadi base URL WAJIB configurable via
+  (`.185` → `.173` → `.162` → `.179` → `.173` → `.179` → `.173` → `.174` → `.189` → `.188`), jadi base URL WAJIB configurable via
   BuildConfig/setting — jangan dipatok. Sediakan opsi trust-all HANYA untuk build
   debug.
   **DUA masalah TLS terpisah — sering tertukar:**
   1. *Hostname mismatch*: app menembak IP yang tidak tercantum di sertifikat
      → `SSLPeerUnverifiedException: Hostname 192.168.12.x not verified`.
      **Sudah diselesaikan di server:** sertifikat kini memuat `gateway.test`,
-     `localhost`, `127.0.0.1`, `192.168.12.174`, `.173`, `.162`, `.179`, `.185`, `.186`. Masalah ini
+     `localhost`, `127.0.0.1`, `192.168.12.188`, `.189`, `.174`, `.173`, `.162`, `.179`, `.185`, `.186`. Masalah ini
      hanya muncul lagi kalau DHCP memberi IP **baru** di luar daftar itu — backend
      lalu harus menerbitkan ulang sertifikatnya (`mkcert gateway.test <IP>`).
      Mematikan hostname verification di build debug (OkHttp:

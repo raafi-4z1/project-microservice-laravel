@@ -167,7 +167,7 @@ diakses lewat IP:
 ```powershell
 cd C:\laragon\etc\ssl\mkcert
 ..\mkcert.exe -cert-file gateway-lan.pem -key-file gateway-lan-key.pem `
-  gateway.test localhost 127.0.0.1 192.168.12.162 192.168.12.173 192.168.12.174 192.168.12.179 192.168.12.185 192.168.12.186
+  gateway.test localhost 127.0.0.1 192.168.12.162 192.168.12.173 192.168.12.174 192.168.12.179 192.168.12.185 192.168.12.186 192.168.12.188 192.168.12.189
 ```
 
 **Pakai nama berkas tetap** (`-cert-file`/`-key-file`), bukan nama bawaan mkcert:
@@ -176,7 +176,7 @@ sehingga tiap penerbitan ulang memaksa vhost ikut diedit. Dengan nama tetap, vho
 cukup menunjuk `gateway-lan.pem` sekali dan seterusnya hanya perlu restart Apache.
 
 **Cantumkan semua IP yang pernah dipakai server**, bukan hanya yang sekarang. IP
-LAN-nya berasal dari DHCP dan sudah berpindah `.185` → `.173` → `.162`; tiap IP
+LAN-nya berasal dari DHCP dan sudah berpindah `.185` → `.173` → `.162` → … → `.174` → `.189` → `.188`; tiap IP
 yang tidak tercantum membuat app Android ditolak *hostname mismatch* — sementara
 `curl -k` dan skrip uji tetap hijau, jadi kerusakannya baru ketahuan di HP. Solusi
 sebenarnya tetap **DHCP reservation** di router.
