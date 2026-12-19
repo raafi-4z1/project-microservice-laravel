@@ -96,15 +96,18 @@ class JamPelajaranController extends Controller
         });
     }
 
+    /** Soft delete. Hanya jadwal AKTIF yang menahan: jadwal terhapus (riwayat) tetap menemukan jamnya. */
     public function destroy($id)
     {
-        $r = $this->milik($id);
-        if ($this->dipakai(JadwalPelajaran::withTrashed(), $id)) {
-            throw new Tolak("Jam ke-{$r->ke} masih digunakan oleh jadwal. Hapus jadwal terkait terlebih dahulu.", 409);
-        }
-        $r->delete();
+        return Kunci::pegang('jadwal', function () use ($id) {
+            $r = $this->milik($id);
+            if ($this->dipakai(JadwalPelajaran::query(), $id)) {
+                throw new Tolak("Jam ke-{$r->ke} masih digunakan oleh jadwal. Hapus jadwal terkait terlebih dahulu.", 409);
+            }
+            $r->delete();
 
-        return $this->response("Jam ke-{$r->ke} berhasil dihapus.", 202);
+            return $this->response("Jam ke-{$r->ke} berhasil dihapus.", 202);
+        });
     }
 
     private function milik($id): JamPelajaran

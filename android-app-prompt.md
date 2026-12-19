@@ -523,6 +523,10 @@ untuk keluar dari keadaan itu.
   Respons: `idJam`, `periodeId`, `hari`, `ke`, `jamMulai`, `jamSelesai`.
   - `periode_id` null = set normal; `hari` null = semua hari (baris ber-`hari`
     spesifik **menang**, mis. Jumat lebih pendek).
+  - `DELETE /akademik/jam/{id}` → **409** hanya bila slot itu masih dipakai jadwal
+    **aktif**; hapus jadwalnya dulu, lalu jamnya bisa dihapus (202). Jadwal yang sudah
+    dihapus tidak menahan (sejak 2026-12-19). Riwayat jadwal tetap memuat
+    `keMulai`/`keSelesai` walau jamnya kemudian dihapus.
   - **Jangan cache jam lintas tanggal** — jam bisa berbeda per tanggal (Ramadan)
     dan per hari (Jumat). Untuk menampilkan jadwal hari tertentu, ambil jam
     efektif tanggal itu; `pukul` di respons absensi pelajaran sudah ter-resolve.

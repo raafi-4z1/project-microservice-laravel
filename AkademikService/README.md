@@ -181,7 +181,7 @@ Pemetaan slot (`ke`) → jam dinding. Bisa berbeda **per periode** (Ramadan) dan
 | GET | `/akademik/jam` | Semua | List mentah (filter: `periode_id`, `hari`) |
 | POST | `/akademik/jam` | SuperAdmin, Admin | Tambah slot (`ke`, `jam_mulai`, `jam_selesai`, `periode_id?`, `hari?`) |
 | PATCH | `/akademik/jam/{id}` | SuperAdmin, Admin | Update slot |
-| DELETE | `/akademik/jam/{id}` | SuperAdmin, Admin | Hapus slot (gagal jika masih dipakai jadwal) |
+| DELETE | `/akademik/jam/{id}` | SuperAdmin, Admin | Hapus slot (soft delete). **409** hanya bila masih dipakai jadwal **aktif**; jadwal yang sudah dihapus tidak menahan, dan riwayatnya tetap menampilkan jam ke-berapa (sejak 2026-12-19) |
 
 - `periode_id` null = **set normal**; terisi = set milik periode itu.
 - `hari` null = berlaku semua hari; terisi = khusus hari itu (**menang** atas baris semua-hari).

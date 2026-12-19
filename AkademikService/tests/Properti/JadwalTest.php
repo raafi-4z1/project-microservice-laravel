@@ -81,6 +81,59 @@ class JadwalTest extends TestCase
                 $this->assertNotSame($a->kelas_id, $b->kelas_id, "kelas {$a->kelas_id} punya dua pelajaran sekaligus ({$a->id} & {$b->id})");
             }
         }
-        $this->assertSame([], DB::select('SELECT ke FROM jam_pelajaran GROUP BY periode_id, hari, ke HAVING COUNT(*) > 1'), 'slot jam ganda');
+        $this->assertSame([], DB::select('SELECT ke FROM jam_pelajaran WHERE deleted_at IS NULL GROUP BY periode_id, hari, ke HAVING COUNT(*) > 1'), 'slot jam ganda');
+        // Jam dihapus secara soft delete: jadwal aktif tak pernah menunjuk jam terhapus, dan
+        // jadwal mana pun (termasuk riwayat) selalu menemukan baris jamnya.
+        $this->assertSame([], DB::select('SELECT jp.id FROM jadwal_pelajaran jp JOIN jam_pelajaran j ON j.id IN (jp.jam_mulai_id, jp.jam_selesai_id)
+            WHERE jp.deleted_at IS NULL AND j.deleted_at IS NOT NULL'), 'jadwal aktif memakai jam yang sudah dihapus');
+        $this->assertSame([], DB::select('SELECT jp.id FROM jadwal_pelajaran jp LEFT JOIN jam_pelajaran jm ON jm.id = jp.jam_mulai_id
+            LEFT JOIN jam_pelajaran js ON js.id = jp.jam_selesai_id WHERE jm.id IS NULL OR js.id IS NULL'), 'riwayat jadwal kehilangan baris jamnya');
+    }
+
+    /**
+     * Temuan app 2026-12-19: jam yang hanya dipakai jadwal TERHAPUS ditolak 409 selamanya, dengan
+     * pesan menyuruh menghapus jadwal yang sudah dihapus. Kini terhapus, riwayatnya tetap utuh.
+     */
+    public function test_jam_bisa_dihapus_sesudah_jadwalnya_dihapus_dan_riwayat_tetap_utuh(): void
+    {
+        // ke = 1 + angka: penyusutan mengecilkan angka ke 0, dan jam ke-0 tidak sah.
+        $this->untukSemua(15, fn (Acak $a) => [$a->int(0, 9), $a->pilih(['Senin', 'Jumat']), $a->int(0, 1)], function (array $m) {
+            [$ke, $hari, $aktif] = [$m[0] + 1, $m[1], $m[2]];
+            [$s, $jam] = $this->api('POST', 'jam', ['ke' => $ke, 'jam_mulai' => '13:00', 'jam_selesai' => '13:50', 'hari' => $hari]);
+            $this->assertSame(201, $s);
+            [, $png] = $this->api('POST', 'pengampu', ['guru_id' => 1, 'mapel_id' => 1, 'kelas_id' => 1, 'tahun_ajaran' => self::TA, 'semester' => 1]);
+            [$s, $jdw] = $this->api('POST', 'jadwal', ['pengampu_mapel_id' => $png['idPengampuMapel'], 'hari' => $hari, 'jam_mulai_id' => $jam['idJam'], 'jam_selesai_id' => $jam['idJam']]);
+            $this->assertSame(201, $s);
+
+            if ($aktif) {
+                // Masih dipakai jadwal aktif: tetap ditolak, dan jamnya tidak berubah.
+                $this->assertSame(409, $this->api('DELETE', "jam/{$jam['idJam']}")[0]);
+                $this->assertNull(DB::table('jam_pelajaran')->where('id', $jam['idJam'])->value('deleted_at'));
+                $this->api('DELETE', "jadwal/{$jdw['idJadwal']}");
+                $this->api('DELETE', "pengampu/{$png['idPengampuMapel']}");
+
+                return;
+            }
+            $this->assertSame(202, $this->api('DELETE', "jadwal/{$jdw['idJadwal']}")[0]);
+            $this->assertSame(202, $this->api('DELETE', "jam/{$jam['idJam']}")[0]);
+            $this->assertSame(404, $this->api('DELETE', "jam/{$jam['idJam']}")[0], 'jam terhapus masih bisa dihapus lagi');
+            $this->assertNotContains($jam['idJam'], array_column($this->api('GET', 'jam')[1], 'idJam'), 'jam terhapus masih terdaftar');
+
+            // Riwayat jadwal tetap tahu jam ke-berapa.
+            [$s, $riwayat] = $this->api('GET', 'jadwal/kelas/1/riwayat?tahun_ajaran=' . urlencode(self::TA) . '&semester=1');
+            $this->assertSame(200, $s);
+            $baris = array_values(array_filter($riwayat, fn ($r) => $r['idJadwal'] === $jdw['idJadwal']));
+            $this->assertCount(1, $baris, 'jadwal terhapus hilang dari riwayat');
+            $this->assertSame([$ke, $ke], [$baris[0]['keMulai'] ?? null, $baris[0]['keSelesai'] ?? null], 'riwayat kehilangan nomor jamnya');
+
+            // Jam terhapus tak bisa dipakai jadwal baru; nomornya bisa dibuat ulang.
+            [$s] = $this->api('POST', 'jadwal', ['pengampu_mapel_id' => $png['idPengampuMapel'], 'hari' => $hari, 'jam_mulai_id' => $jam['idJam'], 'jam_selesai_id' => $jam['idJam']]);
+            $this->assertSame(404, $s, 'jadwal baru diterima dengan jam yang sudah dihapus');
+            [$s, $baru] = $this->api('POST', 'jam', ['ke' => $ke, 'jam_mulai' => '14:00', 'jam_selesai' => '14:50', 'hari' => $hari]);
+            $this->assertSame(201, $s, 'nomor jam yang sudah dihapus tak bisa dibuat ulang');
+            $this->api('DELETE', "jam/{$baru['idJam']}");
+            $this->api('DELETE', "pengampu/{$png['idPengampuMapel']}");
+            $this->periksaInvariant();
+        });
     }
 }

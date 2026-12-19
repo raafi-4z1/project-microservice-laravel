@@ -18,14 +18,16 @@ class JadwalPelajaran extends Model
         return $this->belongsTo(PengampuMapel::class);
     }
 
+    // withTrashed: jadwal yang sudah dihapus (riwayat) boleh menunjuk jam yang kemudian ikut dihapus.
+    // Jadwal aktif tak pernah begitu: jam yang dipakai jadwal aktif tidak bisa dihapus.
     public function jamMulai()
     {
-        return $this->belongsTo(JamPelajaran::class, 'jam_mulai_id');
+        return $this->belongsTo(JamPelajaran::class, 'jam_mulai_id')->withTrashed();
     }
 
     public function jamSelesai()
     {
-        return $this->belongsTo(JamPelajaran::class, 'jam_selesai_id');
+        return $this->belongsTo(JamPelajaran::class, 'jam_selesai_id')->withTrashed();
     }
 
     /**
