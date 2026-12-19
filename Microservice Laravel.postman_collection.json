@@ -3443,7 +3443,7 @@
                     "1"
                   ]
                 },
-                "description": "Hapus slot jam pelajaran (hard delete). Gagal dengan 409 jika masih digunakan oleh jadwal aktif maupun riwayat."
+                "description": "Hapus slot jam pelajaran (soft delete). Gagal 409 hanya bila masih dipakai jadwal AKTIF; jadwal yang sudah dihapus (riwayat) tidak menahan dan tetap menampilkan jamnya (sejak 2026-12-19)."
               }
             }
           ]
@@ -5983,6 +5983,33 @@
                   ]
                 },
                 "description": "Daftar izin keluar. **SuperAdmin/Admin/Guru.**"
+              },
+              "response": []
+            },
+            {
+              "name": "Batalkan Izin Keluar",
+              "request": {
+                "method": "DELETE",
+                "header": [
+                  {
+                    "key": "Accept",
+                    "value": "application/json",
+                    "type": "text"
+                  }
+                ],
+                "url": {
+                  "raw": "{{baseURL}}/akademik/absensi/keluar/1",
+                  "host": [
+                    "{{baseURL}}"
+                  ],
+                  "path": [
+                    "akademik",
+                    "absensi",
+                    "keluar",
+                    "1"
+                  ]
+                },
+                "description": "**SuperAdmin/Admin/Guru** (sejak 2026-12-19). Admin: izin siapa pun; Guru: hanya izin yang ia setujui sendiri (selain itu 403). Tanggal izin sebelum hari ini (WIB) -> 409. Sudah batal / tidak ada -> 404. Sukses 202; soft delete, tercatat di audit."
               },
               "response": []
             }

@@ -226,6 +226,28 @@ class AbsensiController extends Controller
         return $this->response('Izin keluar tercatat.', 201, $this->baris(AbsensiKeluar::create($d)));
     }
 
+    /**
+     * Batalkan izin yang salah catat. Admin: izin mana pun; guru: hanya izin yang ia setujui sendiri.
+     * Hanya selama tanggal izinnya belum lewat: hari yang sudah lewat = catatan final.
+     */
+    public function batalKeluar(Request $request, $id)
+    {
+        $izin = $this->cari(AbsensiKeluar::class, $id, "Izin keluar id:{$id} tidak ditemukan.");
+        if ($this->guruId($request) && (int) $izin->disetujui_oleh !== (int) $request->header('X-User-Id')) {
+            throw new Tolak('Hanya Admin atau wali kelas yang menyetujui izin ini yang dapat membatalkannya.', 403);
+        }
+        $tanggal = $izin->tanggal->toDateString();
+        if ($tanggal < now()->toDateString()) {
+            throw new Tolak("Izin keluar tanggal {$tanggal} sudah lewat dan tidak bisa dibatalkan.", 409);
+        }
+        // Bersyarat: dari dua pembatalan bersamaan hanya satu yang 202, yang lain 404.
+        if (!AbsensiKeluar::whereKey($izin->id)->delete()) {
+            throw new Tolak("Izin keluar id:{$id} tidak ditemukan.", 404);
+        }
+
+        return $this->response('Izin keluar dibatalkan.', 202);
+    }
+
     private function pastikanWaliSiswa(int $guruId, int $siswaId): void
     {
         $semester = SemesterAktif::aktif() ?? throw new Tolak('Belum ada semester aktif untuk verifikasi wali kelas.');

@@ -222,6 +222,15 @@ class AkademikController extends Controller
         );
     }
 
+    /** Batalkan izin keluar: service mengizinkan Admin, atau guru yang dulu menyetujuinya (dicocokkan lewat X-User-Id). */
+    public function batalKeluar(Request $request, $id): Response
+    {
+        return $this->bilaBerhasil(
+            $this->akademik()->kirim('DELETE', "absensi/keluar/{$id}", [], ['X-User-Id' => $request->user()->id] + $this->guruSaya($request)),
+            fn () => $this->audit('deleted', 'absensi_keluar', $id),
+        );
+    }
+
     private function laksanakan(Request $request, string $rute, array $isi, array $header = []): Response
     {
         [$sumber, $kunciId, $saatBuat, $saatUbah] = self::TULIS[$rute];

@@ -227,8 +227,8 @@ sendiri. Komponen UI yang dipakai lebih dari satu feature diletakkan di
   - **pemulihan akun** (`GET /users/terhapus`, `POST /users/{id}/restore`);
   - **input/ubah/hapus nilai** (`POST/PATCH/DELETE /akademik/nilai`) — tetap
     SuperAdmin/Admin/Guru pengampu; Adm. Sekolah hanya **membaca** nilai & raport;
-  - **mencatat siswa keluar** (`POST /akademik/absensi/keluar`) — tetap
-    SuperAdmin/Admin/Guru wali.
+  - **mencatat / membatalkan izin keluar** (`POST /akademik/absensi/keluar`,
+    `DELETE /akademik/absensi/keluar/{id}`) — tetap SuperAdmin/Admin/Guru wali.
 
   > Versi lama dokumen ini menyebut "mengubah semester aktif" sebagai terkunci. Itu
   > keliru sejak 2026-08-17: route-nya dibuka untuk Adm. Sekolah **atas permintaan
@@ -697,6 +697,14 @@ perangkat terminal, di-set sekali saat setup kiosk). Body pakai snake_case.
   `idKeluar`, `siswaId`, `tanggal`, `jamKeluar`, `jenis`, `keterangan`,
   `disetujuiOleh`, `terminalId`.
 - `GET /akademik/absensi/keluar?tanggal=&siswa_id=` — daftar izin keluar.
+- `DELETE /akademik/absensi/keluar/{id}` (tanpa body; **sejak 2026-12-19**) — batalkan
+  izin yang salah catat. **Admin/SuperAdmin**: izin siapa pun. **Guru**: hanya izin
+  yang **ia setujui sendiri** (`disetujuiOleh` = id user-nya), selain itu `403`.
+  Izin bertanggal **sebelum hari ini** (WIB) → `409` (catatan final). Sudah batal /
+  tidak ada → `404`. Sukses → `202` "Izin keluar dibatalkan.", `data` kosong; izin
+  itu hilang dari daftar (soft delete, pelakunya tercatat di audit). Tampilkan tombol
+  Batal hanya pada izin hari ini/mendatang yang `disetujuiOleh`-nya = user login (Guru)
+  atau semua izin tersebut (Admin); tetap tangani 403/409/404 dari `resMsg`.
 
 **6f. Rekap absensi** (rentang default = awal bulan s/d hari ini WIB; override
 `tanggal_dari`/`tanggal_sampai`):
@@ -897,7 +905,8 @@ kurang — jangan mulai dari sana.
    - **Jendela PIN** (Admin): pilih pegawai → buka jendela; **Atur PIN** (Guru/
      Karyawan di menu profil)
    - **Izin keluar / pulang awal** (Guru wali / Admin): pilih siswa + jenis +
-     keterangan → simpan; daftar izin keluar hari ini
+     keterangan → simpan; daftar izin keluar hari ini, dengan tombol **Batal**
+     (`DELETE .../keluar/{id}`, sejak 2026-12-19)
    - **Rekap absensi**: harian per kelas & per siswa, pelajaran, pegawai (Admin/
      Guru/Karyawan); Siswa & pegawai melihat **"Absensi Saya"** (`/rekap/*/saya`)
 8. Profil & Pengaturan: data diri (+ nomor kartu & tombol Atur PIN untuk pegawai),

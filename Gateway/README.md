@@ -251,7 +251,7 @@ mengajar** (menilai, mencatat siswa keluar) yang tetap milik guru.
 | Menandai dirinya/orang lain sebagai Administrator Sekolah | ❌ flag diabaikan |
 | Memulihkan akun terhapus (`users/terhapus`, `users/{id}/restore`) | ❌ 403 |
 | Input / ubah / hapus nilai (`POST/PATCH/DELETE akademik/nilai`) | ❌ 403 — **baca** nilai & raport tetap boleh |
-| Mencatat siswa keluar (`POST akademik/absensi/keluar`) | ❌ 403 |
+| Mencatat / membatalkan izin keluar (`POST akademik/absensi/keluar`, `DELETE akademik/absensi/keluar/{id}`) | ❌ 403 |
 
 Sempat ada klaim "satu-satunya batas adalah akun istimewa" di bagian ini. Itu tidak
 pernah benar untuk tiga baris terakhir, dan dokumen app ikut keliru karenanya —

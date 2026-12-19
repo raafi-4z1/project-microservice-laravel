@@ -2798,6 +2798,54 @@ Response (HTTP 200):
 }
 ```
 
+### `DELETE /akademik/absensi/keluar/{id}`
+
+Batalkan izin keluar (sejak 2026-12-19). Tanpa body. Admin/SuperAdmin: izin siapa pun; Guru: hanya izin yang ia setujui sendiri. Soft delete: izin hilang dari `GET /akademik/absensi/keluar`. Direkam dari server live 2026-12-19.
+
+Response (HTTP 202):
+```json
+{
+  "resCode": 202,
+  "resPhrase": "Accepted",
+  "resStatus": "success",
+  "resMsg": "Izin keluar dibatalkan.",
+  "data": []
+}
+```
+
+Guru membatalkan izin yang disetujui orang lain (HTTP 403):
+```json
+{
+  "resCode": 403,
+  "resPhrase": "Forbidden",
+  "resStatus": "fail",
+  "resMsg": "Hanya Admin atau wali kelas yang menyetujui izin ini yang dapat membatalkannya.",
+  "data": []
+}
+```
+
+Tanggal izin sudah lewat (HTTP 409):
+```json
+{
+  "resCode": 409,
+  "resPhrase": "Conflict",
+  "resStatus": "fail",
+  "resMsg": "Izin keluar tanggal 2026-12-18 sudah lewat dan tidak bisa dibatalkan.",
+  "data": []
+}
+```
+
+Sudah dibatalkan / tidak ada (HTTP 404):
+```json
+{
+  "resCode": 404,
+  "resPhrase": "Not Found",
+  "resStatus": "fail",
+  "resMsg": "Izin keluar id:98 tidak ditemukan.",
+  "data": []
+}
+```
+
 ### `GET /akademik/absensi/rekap/harian/kelas/1`
 
 Per siswa: hadir/terlambat/izin/sakit/alpa + total. `namaLengkap` disertakan. Override rentang: `tanggal_dari`/`tanggal_sampai`.

@@ -2295,6 +2295,7 @@ if ($asTU -and $asBiasa) {
     # dan dokumen app tidak pernah menyebut keduanya.
     Chk "TU -> POST nilai (harus 403 — menilai tetap milik guru)" (Api POST "akademik/nilai" @{} -Token $asTU.tok) 403
     Chk "TU -> POST absensi/keluar (harus 403 — tetap milik guru wali)" (Api POST "akademik/absensi/keluar" @{} -Token $asTU.tok) 403
+    Chk "TU -> DELETE absensi/keluar (harus 403 — membatalkan pun milik guru wali/Admin)" (Api DELETE "akademik/absensi/keluar/1" -Token $asTU.tok) 403
 
     # Guard anti-eskalasi
     $r = Api POST "register" @{ name = "X"; email = "esc.$tsAS@sekolah.test"; password = "Rahasia123"; confirm_password = "Rahasia123"; role = "Admin" } -Token $asTU.tok
@@ -3056,15 +3057,27 @@ foreach ($m in @(
 }
 
 # 16-B. Absensi keluar (pulang awal) — disetujui Admin/Guru (wali)
-# Siswa uji (16-A), bukan seed: catatan izin keluar tak bisa dihapus, dan dulu setiap run
-# menambah satu "pulang_awal test …" ke riwayat Andi Wijaya (akun Siswa uji app).
+# Siswa uji (16-A), bukan seed: dulu setiap run menambah satu "pulang_awal test …" ke riwayat
+# Andi Wijaya (akun Siswa uji app). Sejak 2026-12-19 izin uji dibatalkan lagi di sini.
 if ($kartuSiswaId) {
     $r = Api POST "akademik/absensi/keluar" @{ siswa_id = $kartuSiswaId; jenis = "pulang_awal"; keterangan = "test $TS" }
     Chk "POST /akademik/absensi/keluar (pulang_awal)" $r 201
+    $idKeluar = $r.data.idKeluar
     $r = Api POST "akademik/absensi/keluar" @{ siswa_id = $kartuSiswaId; jenis = "bolos" }
     Chk "POST /akademik/absensi/keluar jenis invalid (harus 422)" $r 422
     $r = Api GET "akademik/absensi/keluar"
     Chk "GET /akademik/absensi/keluar (daftar)" $r 200
+    if ($idKeluar) {
+        # Batal: Admin boleh izin siapa pun; guru hanya izin yang ia setujui sendiri (ini disetujui Admin).
+        if ($guruTok) {
+            Chk "Guru bukan penyetuju -> DELETE absensi/keluar/$idKeluar (harus 403)" (Api DELETE "akademik/absensi/keluar/$idKeluar" -Token $guruTok) 403
+        }
+        Chk "DELETE /akademik/absensi/keluar/$idKeluar (batal)" (Api DELETE "akademik/absensi/keluar/$idKeluar") 202
+        Chk "DELETE /akademik/absensi/keluar/$idKeluar lagi (harus 404)" (Api DELETE "akademik/absensi/keluar/$idKeluar") 404
+        $sisa = @((Api GET "akademik/absensi/keluar").data | Where-Object { $_.idKeluar -eq $idKeluar })
+        if ($sisa.Count -eq 0) { $script:PASS++; Write-Host "  [PASS] izin batal hilang dari daftar" -ForegroundColor Green }
+        else { $script:FAIL++; Write-Host "  [FAIL] izin $idKeluar yang dibatalkan masih di daftar" -ForegroundColor Red }
+    }
 }
 
 # 16-C. Rekap absensi (Admin)

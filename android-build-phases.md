@@ -447,7 +447,8 @@ di DTO detail; enum `metode` termasuk `turunan`, `status` termasuk `dinas_luar` 
 > (Guru wali / Admin): form pilih siswa + jenis (pulang_awal/izin_kegiatan/lomba/
 > pulang_sakit) + keterangan → `POST /akademik/absensi/keluar`, tangani **403
 > enforcement wali** (guru bukan wali kelas siswa itu) dengan resMsg ramah; daftar
-> izin keluar hari ini; (3) **Atur PIN** (Guru/Karyawan, di menu profil):
+> izin keluar hari ini + tombol **Batal** (`DELETE /akademik/absensi/keluar/{id}`,
+> sejak 2026-12-19: guru hanya izin yang ia setujui, tanggal lampau → 409); (3) **Atur PIN** (Guru/Karyawan, di menu profil):
 > `POST /absensi/pin/atur` (4-6 digit); (4) **Buka jendela PIN** (Admin): pilih
 > pegawai → `POST /absensi/pin/buka`, tampilkan berlakuSampai. Verifikasi sebagai
 > akun Guru test (wali & bukan wali) dan Admin.

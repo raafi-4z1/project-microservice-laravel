@@ -3,6 +3,7 @@
 namespace Tests\Properti;
 
 use App\Http\Controllers\Akademik\AkademikController;
+use App\Models\AuditLog;
 use App\Models\User;
 use Bersama\Uji\Acak;
 use Bersama\Uji\Fuzz;
@@ -112,13 +113,14 @@ class HakAksesTest extends TestCase
         // Yang tertutup bagi Adm. Sekolah tapi terbuka bagi Admin: persis ini, dan tak lebih.
         $this->assertEqualsCanonicalizing([
             'GET users/terhapus', 'POST users/{id}/restore', 'POST akademik/nilai', 'PATCH akademik/nilai/{id}', 'DELETE akademik/nilai/{id}',
-            'GET akademik/absensi/pelajaran/{jadwal_id}/siswa', 'GET akademik/absensi/keluar', 'POST akademik/absensi/keluar',
+            'GET akademik/absensi/pelajaran/{jadwal_id}/siswa', 'GET akademik/absensi/keluar', 'POST akademik/absensi/keluar', 'DELETE akademik/absensi/keluar/{id}',
         ], array_values(array_diff($tu, $admin)));
 
         $tulisSendiri = [
             'Siswa'    => [],
             'Karyawan' => ['POST absensi/pin/atur'],
-            'Guru'     => ['POST absensi/pin/atur', 'POST akademik/nilai', 'PATCH akademik/nilai/{id}', 'DELETE akademik/nilai/{id}', 'POST akademik/absensi/pelajaran/tandai', 'POST akademik/absensi/keluar'],
+            'Guru'     => ['POST absensi/pin/atur', 'POST akademik/nilai', 'PATCH akademik/nilai/{id}', 'DELETE akademik/nilai/{id}', 'POST akademik/absensi/pelajaran/tandai', 'POST akademik/absensi/keluar',
+                'DELETE akademik/absensi/keluar/{id}'],
         ];
         foreach ($tulisSendiri as $role => $boleh) {
             $terbuka = array_keys(array_filter($this->coba([$role]), fn ($s, $r) => $s !== 403 && !str_starts_with($r, 'GET '), ARRAY_FILTER_USE_BOTH));
@@ -179,6 +181,32 @@ class HakAksesTest extends TestCase
         });
     }
 
+    /**
+     * Batal izin keluar: service mencocokkan penyetuju lewat X-User-Id, jadi identitas itu selalu dari token
+     * (bukan titipan klien); guru juga membawa id gurunya. Audit hanya bila service benar-benar membatalkan.
+     */
+    public function test_batal_izin_keluar_membawa_identitas_dari_token(): void
+    {
+        // Indeks, bukan nilainya: penyusut mengecilkan angka ke 0, dan id 0 / status 0 bukan kasus yang sah.
+        $this->untukSemua(40, fn (Acak $a) => [$a->pilih(['SuperAdmin', 'Admin', 'Guru']), $a->int(0, 98), $a->int(0, 3)], function (array $m) {
+            [$role, $id, $kode] = [$m[0], $m[1] + 1, [202, 403, 404, 409][$m[2]]];
+            $this->jawab = fn ($l, $metode, $path) => match (true) {
+                $path === 'lookup'                                    => [200, self::orang(77)],
+                $metode === 'DELETE' && $path === "absensi/keluar/{$id}" => [$kode, []],
+                default                                               => null,
+            };
+            $u = $this->masuk($this->akun($role));
+            $this->dikirim = [];
+            [$s] = $this->api('DELETE', "akademik/absensi/keluar/{$id}", [], ['X-Guru-Id' => '5', 'X-User-Id' => '5']);
+            $this->assertSame($kode, $s);
+            $kirim = array_values(array_filter($this->dikirim, fn ($d) => $d['method'] === 'DELETE'));
+            $this->assertCount(1, $kirim);
+            $this->assertSame([(string) $u->id, $role === 'Guru' ? '77' : null], [$kirim[0]['header']['X-User-Id'] ?? null, $kirim[0]['header']['X-Guru-Id'] ?? null]);
+            $log = AuditLog::all();
+            $this->assertSame($kode === 202 ? [['deleted', 'absensi_keluar', (string) $id, $u->email]] : [], $log->map(fn ($l) => [$l->action, $l->resource, $l->resource_id, $l->performed_by])->all());
+        });
+    }
+
     /** Rute /saya: subjeknya selalu dari token, apa pun yang dikirim klien; Siswa tak bisa membuka jadwal siswa lain. */
     public function test_rute_saya_selalu_tentang_pemilik_token(): void
     {
@@ -227,7 +255,7 @@ class HakAksesTest extends TestCase
                 app(ClientRepository::class)->createPersonalAccessGrantClient('uji', 'users');
                 $this->masuk($u);
             },
-            139,
+            140,
         );
     }
 }

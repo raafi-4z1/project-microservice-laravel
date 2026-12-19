@@ -85,7 +85,8 @@ Satu kelas punya satu wali per semester.
 
 > **Wajib diisi tiap semester.** Wali kelas bukan sekadar data administratif — ia
 > menentukan hak akses guru:
-> - persetujuan **izin keluar** (pulang awal) hanya oleh wali;
+> - persetujuan **izin keluar** (pulang awal) hanya oleh wali, dan pembatalannya hanya oleh
+>   guru yang menyetujuinya (atau Admin);
 > - data **se-kelas** (raport, ranking, seluruh nilai, rekap absensi harian) hanya
 >   dapat dibuka wali kelas tersebut;
 > - daftar izin keluar untuk guru difilter ke kelas yang ia wali-i.
@@ -313,7 +314,8 @@ Guru menandai kehadiran siswa saat jam pelajarannya. Gateway meng-inject `X-Guru
 | Method | Endpoint | Role | Keterangan |
 |--------|----------|------|------------|
 | POST | `/akademik/absensi/keluar` | SuperAdmin, Admin, Guru | Catat izin keluar; disetujui wali kelas/admin (`disetujui_oleh` = id user penyetuju) |
-| GET | `/akademik/absensi/keluar` | SuperAdmin, Admin, Guru | Daftar izin keluar (filter `tanggal`, `siswa_id`). Untuk **Guru** hasilnya difilter server-side ke siswa di **kelas yang ia wali-i** — bukan 403, melainkan daftar yang menyempit; Admin melihat seluruh sekolah |
+| GET | `/akademik/absensi/keluar` | SuperAdmin, Admin, Guru | Daftar izin keluar (filter `tanggal`, `siswa_id`). Untuk **Guru** hasilnya difilter server-side ke siswa di **kelas yang ia wali-i** — bukan 403, melainkan daftar yang menyempit; Admin melihat seluruh sekolah. Izin yang dibatalkan tidak ikut |
+| DELETE | `/akademik/absensi/keluar/{id}` | SuperAdmin, Admin, Guru | Batalkan izin keluar (sejak 2026-12-19) — lihat [di bawah](#delete-akademikabsensikeluarid) |
 
 **Enforcement wali kelas:** jika penyetuju seorang **Guru**, ia hanya boleh menyetujui siswa di **kelas asuhannya** (Gateway meng-inject `X-Guru-Id`; service mencocokkan ke [Wali Kelas](#wali-kelas) kelas aktif siswa). Bukan wali → `403`. **Admin/SuperAdmin** melewati pengecekan ini (override). Kelas siswa belum punya wali → guru diblokir `403`, admin tetap bisa.
 
@@ -522,6 +524,25 @@ Query params (opsional): `tahun_ajaran`, `semester`
 | `jam_keluar` | ❌ | Default sekarang (WIB) |
 
 **Response:** `idKeluar`, `siswaId`, `tanggal`, `jamKeluar`, `jenis`, `keterangan`, `disetujuiOleh`, `terminalId`
+
+### DELETE /akademik/absensi/keluar/{id}
+
+Membatalkan izin yang salah catat (sejak 2026-12-19). Tanpa body. Urutan pemeriksaan:
+
+| Kondisi | Hasil |
+|---------|-------|
+| Id tidak ada, atau izinnya sudah dibatalkan | `404` |
+| Penyetujunya **Guru** dan izin ini disetujui orang lain (`disetujuiOleh` ≠ id user-nya) | `403` |
+| `tanggal` izin sudah lewat (sebelum hari ini, WIB) | `409` — hari yang sudah lewat adalah catatan final |
+| Selain itu | `202` "Izin keluar dibatalkan." |
+
+**Admin/SuperAdmin** boleh membatalkan izin siapa pun (hari ini atau tanggal mendatang).
+**Administrator Sekolah** tidak (`403` di Gateway), sama seperti mencatatnya.
+
+Soft delete: izin batal hilang dari `GET /akademik/absensi/keluar`, barisnya tetap di tabel
+(`deleted_at`). Siapa yang membatalkan tercatat di audit log Gateway (`action = deleted`,
+`resource = absensi_keluar`). Izin keluar tidak memengaruhi absensi harian maupun rekap, jadi
+membatalkannya juga tidak.
 
 ---
 

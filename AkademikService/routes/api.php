@@ -120,6 +120,7 @@ Route::prefix('akademik')->group(function () {
     // Absensi keluar (pulang awal / izin keluar) — disetujui wali kelas / admin
     Route::post('absensi/keluar', [AbsensiController::class, 'catatKeluar']);
     Route::get('absensi/keluar',  [AbsensiController::class, 'daftarKeluar']);
+    Route::delete('absensi/keluar/{id}', [AbsensiController::class, 'batalKeluar']);
 
     // Rekap absensi
     Route::get('absensi/rekap/harian/kelas/{kelas_id}',   [AbsensiController::class, 'rekapHarianKelas']);

@@ -765,8 +765,8 @@ yang sempat lolos (mis. proses dibunuh paksa): kelas `X MIPA 99`/`XI IPS 98`/`XI
 karyawan `as.*@sekolah.test`, guru/siswa `Uji Kartu …`, akun `testuser_…`. Polanya sempit
 dan lewat API (soft delete), jadi bisa dipulihkan. Pernah terjadi sebelum ini: 70 residu,
 termasuk 7 akun Admin uji yang masih aktif dengan password yang tertulis di skrip.
-Satu-satunya yang tetap tertinggal: catatan izin keluar milik siswa uji (tidak ada
-endpoint hapus; siswanya sendiri sudah dihapus).
+Izin keluar yang dibuat suite dibatalkan lagi di langkah yang sama (sejak 2026-12-19; sebelumnya
+tertinggal karena belum ada endpoint batal) — soft delete, seperti data uji lainnya.
 
 ```powershell
 $env:TEST_ADMIN_PASSWORD = "PasswordSuperAdmin"

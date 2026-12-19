@@ -145,6 +145,7 @@ Route::middleware(['auth:api', 'force.pwd', 'batasi.acara'])->group(function () 
         Route::middleware(CheckRole::PENILAI)->group(function () use ($baca) {
             $baca('absensi/pelajaran/{jadwal_id}/siswa', 'absensi/keluar');
             Route::post('absensi/keluar', 'catatKeluar');
+            Route::delete('absensi/keluar/{id}', 'batalKeluar');
         });
         Route::middleware('check.role:Guru')->group(function () use ($baca) {
             $baca('absensi/pelajaran/sekarang');
